@@ -41,7 +41,9 @@ const syllabus = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'syllabus-class8
 const ALL_CONCEPTS = syllabus.chapters.flatMap((ch) =>
   ch.concepts.map((c) => ({ ...c, chapter: ch.number, chapterTitle: ch.title }))
 );
-const DATABASE_URL = (process.env.DATABASE_URL || '').trim();
+// Accept the address even when it was pasted with quotes or as a whole "psql '...'" command.
+const DATABASE_URL_RAW = (process.env.DATABASE_URL || '').trim();
+const DATABASE_URL = (DATABASE_URL_RAW.match(/postgres(?:ql)?:\/\/[^\s'"]+/) || [''])[0];
 // Regional-language words for each key term. Matching accepts them as correct. Needs teacher review.
 const aliases = readOptionalJson(path.join(DATA_DIR, 'aliases.json'), {});
 
@@ -66,23 +68,48 @@ function readOptionalJson(file, fallback) {
 
 // Progress lives in memory while the server runs. It is saved to Postgres when DATABASE_URL is set
 // (so it survives restarts and deploys), and to a local file otherwise.
-const store = { students: {}, pool: null, kind: 'file' };
+const store = { students: {}, pool: null, kind: 'file', note: 'DATABASE_URL is not set' };
+
+// A short reason that is safe to show publicly: no address, user name or password.
+function databaseProblem(err) {
+  const code = String(err.code || '');
+  const text = String(err.message || '');
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'the host name in DATABASE_URL was not found';
+  if (code === '28P01' || /password authentication/i.test(text)) return 'the password in DATABASE_URL was refused';
+  if (code === '3D000') return 'the database named in DATABASE_URL does not exist';
+  if (code === 'ECONNREFUSED' || code === 'ETIMEDOUT' || /timeout/i.test(text)) return 'the database did not answer in time';
+  if (/ssl|tls|certificate|channel binding|SASL/i.test(text)) return 'the secure connection failed (' + (code || 'ssl') + ')';
+  if (/endpoint/i.test(text)) return 'Neon did not recognise the endpoint in DATABASE_URL';
+  return 'connection failed' + (code ? ' (code ' + code + ')' : '');
+}
 
 async function initStorage() {
+  if (DATABASE_URL_RAW && !DATABASE_URL) {
+    store.note = 'DATABASE_URL is set but does not contain an address starting with postgresql://';
+    console.error('Database: ' + store.note);
+  }
   if (DATABASE_URL) {
-    try {
-      const { Pool } = require('pg');
-      const pool = new Pool({ connectionString: DATABASE_URL, max: 3 });
-      await pool.query(
-        'create table if not exists students (id text primary key, data jsonb not null, updated_at timestamptz not null default now())'
-      );
-      const { rows } = await pool.query('select id, data from students');
-      for (const row of rows) store.students[row.id] = row.data;
-      store.pool = pool;
-      store.kind = 'database';
-      return;
-    } catch (err) {
-      console.error('Database is not reachable, so progress is kept in a local file:', err.message);
+    const { Pool } = require('pg');
+    // A sleeping Neon database can take a few seconds to wake, so try three times.
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const pool = new Pool({ connectionString: DATABASE_URL, max: 3, connectionTimeoutMillis: 15000 });
+      pool.on('error', (err) => console.error('Database connection dropped:', err.message));
+      try {
+        await pool.query(
+          'create table if not exists students (id text primary key, data jsonb not null, updated_at timestamptz not null default now())'
+        );
+        const { rows } = await pool.query('select id, data from students');
+        for (const row of rows) store.students[row.id] = row.data;
+        store.pool = pool;
+        store.kind = 'database';
+        store.note = 'connected';
+        return;
+      } catch (err) {
+        store.note = databaseProblem(err);
+        console.error(`Database is not reachable (try ${attempt} of 3), so progress is kept in a local file:`, err.message);
+        pool.end().catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
     }
   }
   store.students = readOptionalJson(PROGRESS_FILE, { students: {} }).students || {};
@@ -843,6 +870,7 @@ async function handleApi(req, res, url) {
       stt: SARVAM_KEY ? 'sarvam' : 'browser',
       tts: SARVAM_KEY ? 'sarvam' : 'browser',
       storage: store.kind,
+      storageNote: store.note,
       sttModel: SARVAM_KEY ? SARVAM_MODEL : null,
       languages: LANGUAGES,
     });
