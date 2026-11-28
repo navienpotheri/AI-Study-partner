@@ -33,6 +33,26 @@
         <button class="card-btn tint-rapid" data-go="rapid"><span class="ico" aria-hidden="true">&#9889;</span><span class="name">Rapid-fire test</span><span class="sub">Quick questions, weakest first</span></button>
         <button class="card-btn tint-exam" data-go="today"><span class="ico" aria-hidden="true">&#128214;</span><span class="name">Today's lesson</span><span class="sub">Today's items from your plan</span></button>
       </div>
+      <button class="ask-bar" data-go="ask"><span aria-hidden="true">&#128269;</span> <strong>Ask anything</strong> <small>Say a concept, hear it explained</small></button>
+    </section>
+
+    <!-- Ask anything: the student names any concept by voice and hears it explained -->
+    <section id="screen-ask" class="screen">
+      <div class="ex-top">
+        <button class="back" data-go="home">&larr; Back</button>
+        <span class="concept-tag" id="ask-name"></span>
+      </div>
+      <div class="voice-stage">
+        <p id="ask-answer" class="caption">Ask about any concept in your science book.</p>
+        <button id="ask-practise" class="link" type="button" hidden>Practise this now &rarr;</button>
+        <button id="ask-mic" class="mic-hero" type="button" aria-label="Tap to ask">&#127897;</button>
+        <p class="status" id="ask-status">Tap the mic and ask</p>
+        <p class="heard" id="ask-heard"></p>
+      </div>
+      <form id="ask-form" class="textform">
+        <input id="ask-text" type="text" placeholder="Or type a concept, such as friction" autocomplete="off">
+        <button type="submit">Ask</button>
+      </form>
     </section>
 
     <!-- Explain: a spoken conversation. The app talks, the student answers with the mic. Text is optional. -->

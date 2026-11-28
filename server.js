@@ -533,6 +533,70 @@ async function sarvamSpeak(text, languageCode) {
   return Buffer.from((data.audios || []).join(''), 'base64');
 }
 
+// ---------- teaching text, and finding a concept from a question ----------
+
+// What the app says to teach a concept: in the home language with Claude, the textbook definition without.
+async function teachText(concept, language) {
+  if (API_KEY) {
+    try {
+      const system =
+        `You are an experienced science teacher preparing a Class 8 student for a school exam. The lesson is spoken. The student speaks ${language} at home. ` +
+        `Speak in clear, correct, standard spoken ${language}, in ${language} script: the way a good teacher speaks in class. ` +
+        'No slang, no fillers, no jokes, no greetings, no pet names, no praise. Keep every science word in English letters, exactly as it is written in the exam: never translate a science word. ' +
+        'This will be read aloud, so use short, complete sentences and no lists or symbols. ' +
+        'State the definition precisely. Give one everyday example. Repeat the key science words once. Do not ask a question and do not give an instruction at the end. Three or four short sentences in all. ' +
+        'Reply ONLY with JSON: {"text":"..."}';
+      // Indian scripts take many tokens, so allow room.
+      const result = await claudeJson(system, `Concept: ${concept.name}. Reference: ${concept.definition}`, 1500);
+      if (result.text) return { say: String(result.text), lang: language };
+    } catch (err) {
+      console.error('Teaching text failed:', err.message);
+    }
+  }
+  return { say: concept.definition, lang: 'English' };
+}
+
+function plainWords(text) {
+  return String(text || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+// The question names a concept outright ("what is the unit of force"). The longest name found wins.
+function matchConceptByName(text, concepts) {
+  const asked = ' ' + plainWords(text) + ' ';
+  let best = null;
+  for (const c of concepts) {
+    const name = plainWords(c.name);
+    if (name && asked.includes(' ' + name + ' ') && (!best || name.length > plainWords(best.name).length)) best = c;
+  }
+  return best;
+}
+
+// A looser match for when there is no AI key: most of the words of a concept's name, allowing one wrong letter.
+function matchConceptByWords(text, concepts) {
+  const words = plainWords(text).split(' ').filter((w) => w.length >= 4);
+  let best = null;
+  let bestScore = 0;
+  for (const c of concepts) {
+    const nameWords = plainWords(c.name).split(' ').filter((w) => w.length >= 4);
+    if (!nameWords.length) continue;
+    const hits = nameWords.filter((n) => words.some((w) => w === n || levenshtein(w, n) <= 1 || (n.length >= 5 && (w.startsWith(n.slice(0, 5)))))).length;
+    const score = hits / nameWords.length + hits * 0.01;
+    if (hits && score > bestScore) { best = c; bestScore = score; }
+  }
+  return bestScore >= 0.6 ? best : null;
+}
+
+// With Claude: the question may be in the home language, misheard, or describe the idea without naming it.
+async function claudeFindConcept(text, concepts, language) {
+  const list = concepts.map((c) => `${c.id} | ${c.name}`).join('\n');
+  const system =
+    `A Class 8 student asked a question aloud, in ${language}, in English, or in a mix; speech-to-text may have misheard words. ` +
+    'From the list of concepts in their science book, pick the ONE concept that best answers the question. ' +
+    'If no concept in the list fits, use null. Reply ONLY with JSON: {"id":"..."} or {"id":null}.';
+  const result = await claudeJson(system, `Concepts (id | name):\n${list}\n\nThe student asked: """${text}"""`, 100);
+  return concepts.find((c) => c.id === result.id) || null;
+}
+
 // ---------- exam setup (by voice or text) ----------
 
 // Demo parser: reads the common phrasing from a spoken description. Claude mode uses claudeParseExam.
@@ -1144,29 +1208,33 @@ async function handleApi(req, res, url) {
     const learned = Boolean(memory[concept.id] && memory[concept.id].lastResult === 'correct');
     const question = examQuestion(concept);
     // A concept already answered well is not taught again: the question comes straight away.
-    let say = learned ? '' : concept.definition;
-    let lang = 'English';
-    if (API_KEY && !learned) {
+    const taught = learned ? { say: '', lang: 'English' } : await teachText(concept, language);
+    return sendJson(res, 200, { ...taught, learned, question, source: taught.lang === 'English' ? 'demo' : 'claude' });
+  }
+
+  // Ask anything: the student asks about any concept in the book, by voice or text. The app finds it and explains it.
+  if (req.method === 'POST' && url.pathname === '/api/ask') {
+    const body = await readJsonBody(req);
+    const text = String(body.text || '').slice(0, 300);
+    if (!text.trim()) return sendJson(res, 400, { error: 'Empty question' });
+    const language = LANGUAGES.includes(body.language) ? body.language : 'Hindi';
+    const concepts = conceptsFor(loadProgress(studentId));
+    // With the AI key, the model reads the question (any language, misheard words). Without it, the words are matched.
+    let concept = null;
+    if (API_KEY) {
       try {
-        const system =
-          `You are an experienced science teacher preparing a Class 8 student for a school exam. The lesson is spoken. The student speaks ${language} at home. ` +
-          `Speak in clear, correct, standard spoken ${language}, in ${language} script: the way a good teacher speaks in class. ` +
-          'No slang, no fillers, no jokes, no greetings, no pet names, no praise. Keep every science word in English, exactly as it is written in the exam. ' +
-          'This will be read aloud, so use short, complete sentences and no lists or symbols. ' +
-          (learned
-            ? 'The student has already studied this concept. In one sentence, instruct them to explain it in their own words. '
-            : 'State the definition precisely. Give one everyday example. Repeat the key science words once. Do not ask a question and do not give an instruction at the end. Three or four short sentences in all. ') +
-          'Reply ONLY with JSON: {"text":"..."}';
-        const result = await claudeJson(system, `Concept: ${concept.name}. Reference: ${concept.definition}`, 1500);
-        if (result.text) {
-          say = result.text;
-          lang = language;
-        }
+        concept = await claudeFindConcept(text, concepts, language);
       } catch (err) {
-        console.error(err.message);
+        console.error('Concept search failed:', err.message);
       }
     }
-    return sendJson(res, 200, { say, lang, learned, question, source: lang === 'English' ? 'demo' : 'claude' });
+    if (!concept) concept = matchConceptByWords(text, concepts);
+    if (!concept) {
+      const say = 'I could not find that in your Class 8 Science book. Ask about one concept from the book.';
+      return sendJson(res, 200, { found: false, say, lang: 'English' });
+    }
+    const taught = await teachText(concept, language);
+    return sendJson(res, 200, { found: true, conceptId: concept.id, name: concept.name, source: sourceFor(concept), ...taught });
   }
 
   if (req.method === 'POST' && url.pathname === '/api/english') {

@@ -19,6 +19,7 @@ const state = {
   explain: { conceptId: null, failures: 0 },
   recall: { conceptId: null, failures: 0 },
   setup: { conceptId: null, failures: 0 },
+  ask: { conceptId: null, failures: 0 },
   rapid: { conceptId: null, failures: 0, queue: [], index: 0, scores: [] },
 };
 
@@ -272,6 +273,7 @@ function conceptName(conceptId) {
 
 async function submitAnswer(prefix, text) {
   if (prefix === 'setup') return submitSetup(text);
+  if (prefix === 'ask') return submitAsk(text);
   if (prefix === 'rapid') return submitRapid(text);
   if (prefix === 'explain') {
     addLog('me', text);
@@ -1197,4 +1199,50 @@ document.addEventListener('change', (event) => {
   await loadChapter();
   attachPushToTalk('explain');
   attachPushToTalk('recall');
+  attachPushToTalk('ask');
 })();
+
+// ---------- Ask anything: say a concept, hear it explained ----------
+
+async function submitAsk(text) {
+  const status = $('ask-status');
+  status.textContent = 'Finding it in your book…';
+  $('ask-practise').hidden = true;
+  try {
+    const res = await fetch('/api/ask', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text, language: state.language }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Request failed');
+    $('ask-name').textContent = data.found ? data.name : '';
+    $('ask-answer').textContent = data.say;
+    state.ask.conceptId = data.found ? data.conceptId : null;
+    state.ask.name = data.found ? data.name : '';
+    $('ask-practise').hidden = !data.found;
+    status.textContent = 'Speaking…';
+    speak(data.say, data.lang, () => { status.textContent = 'Tap the mic to ask about another concept'; });
+  } catch (err) {
+    status.textContent = `Something went wrong: ${err.message}`;
+  }
+}
+
+$('ask-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const input = $('ask-text');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  $('ask-heard').textContent = `You asked: "${text}"`;
+  submitAsk(text);
+});
+
+// Opens the concept the student asked about in Explain, to be answered and marked there.
+$('ask-practise').addEventListener('click', () => {
+  const id = state.ask.conceptId;
+  if (!id) return;
+  if (!state.concepts.some((c) => c.id === id)) state.concepts.push({ id, name: state.ask.name });
+  selectConcept('explain', id);
+  show('explain');
+});
