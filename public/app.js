@@ -273,7 +273,10 @@ function conceptName(conceptId) {
 async function submitAnswer(prefix, text) {
   if (prefix === 'setup') return submitSetup(text);
   if (prefix === 'rapid') return submitRapid(text);
-  if (prefix === 'explain') addLog('me', text);
+  if (prefix === 'explain') {
+    addLog('me', text);
+    hideTeaching();
+  }
   const conceptId = state[prefix].conceptId;
   const endpoint = prefix === 'explain' ? '/api/explain' : '/api/recall';
   const status = $(`${prefix}-status`);
@@ -300,43 +303,68 @@ async function submitAnswer(prefix, text) {
   }
 }
 
-// The app answers aloud: one line of feedback, then a follow-up question. The mic is ready for the reply.
-// A concept gets an explanation and one follow-up. Then the session moves to the next item in today's plan.
+// Explain is a spoken exam. The app teaches, asks one exam question, and the student answers aloud.
+// The app then says the marks, what was missing, and the model answer. The screen shows only the question and the score.
+// An answer below full marks gets one more attempt; then the session moves to the next item in today's plan.
 function renderExplain(result) {
-  const language = result.source === 'claude' ? state.language : 'English';
-  const feedback = result.feedback || result.gotRight || '';
-  const maybe = (result.didYouMean || []).map((m) => `Did you mean ${m.term}?`).join(' ');
-  state.explain.turns = (state.explain.turns || 0) + 1;
-  state.explain.promptedAt = Date.now();
-  if (result.citation) addLog('note', `Based on: ${result.citation.concept}, ${result.citation.source}`);
+  const ex = state.explain;
+  const home = result.source === 'claude' ? state.language : 'English';
+  ex.turns = (ex.turns || 0) + 1;
+  ex.promptedAt = Date.now();
   refreshPlan();
 
-  const finished = (result.learned && state.explain.turns >= 2) || state.explain.turns >= 3;
-  if (finished && result.next) {
-    state.explain.followUp = '';
-    appSay(`${feedback} Next: ${result.next.name}.`, language, () => {
+  const full = result.marks >= result.maxMarks;
+  const finished = full || ex.turns >= 2;
+  const next = finished ? result.next : null;
+  const maybe = (result.didYouMean || []).map((m) => `Did you mean ${m.term}?`).join(' ');
+
+  // On screen: the score only. Everything else is spoken, and kept under "Show conversation".
+  $('explain-caption').textContent = '';
+  $('explain-score').innerHTML = `${result.marks}<small>/${result.maxMarks}</small>`;
+  $('explain-score').hidden = false;
+  ex.scoreOnScreen = true;
+  addLog('app', `${result.marks} out of ${result.maxMarks} marks. ${result.feedback}`);
+  addLog('app', `Model answer: ${result.modelAnswer}`);
+  if (result.citation) addLog('note', `Based on: ${result.citation.concept}, ${result.citation.source}`);
+
+  const closing = !finished
+    ? 'Now answer once more.'
+    : next ? `Next: ${next.name}.` : "That completes today's lesson.";
+  const parts = [
+    { text: `${result.marks} out of ${result.maxMarks}. ${result.feedback} ${maybe}`.trim(), language: home },
+    // With full marks the student has just said the model answer, so it is not repeated.
+    { text: full ? closing : `The model answer is: ${result.modelAnswer} ${closing}`, language: 'English' },
+  ];
+  ex.lastSaid = { parts };
+  const conceptId = ex.conceptId;
+  $('explain-status').textContent = 'Speaking…';
+  speakParts(parts, () => {
+    if (ex.conceptId !== conceptId) return;
+    if (next) {
+      // Choose the next concept first, so redrawing the chips does not choose (and teach) it a second time.
+      selectConcept('explain', next.conceptId);
       renderChips('explain');
-      selectConcept('explain', result.next.conceptId);
-    });
-    return;
-  }
-  if (finished && !result.next) {
-    state.explain.followUp = '';
-    appSay(`${feedback} That completes today's lesson.`, language);
-    return;
-  }
-  state.explain.followUp = result.followUp || '';
-  appSay(`${feedback} ${maybe} ${result.followUp || ''}`.replace(/\s+/g, ' ').trim(), language);
+      return;
+    }
+    $('explain-status').textContent = finished ? "That completes today's lesson." : 'Your turn. Tap the mic and answer again.';
+  });
+}
+
+// Says several lines one after another; each may be in a different language.
+function speakParts(parts, done) {
+  const [first, ...rest] = parts;
+  if (!first) return done && done();
+  speak(first.text, first.language, () => speakParts(rest, done));
 }
 
 // Says a line aloud, shows it as a short caption, and keeps it in the conversation.
 // A teaching explanation (options.teaching) is taken off the screen once it has been spoken,
-// so the student explains from memory and cannot read the answer back.
+// so the student answers from memory and cannot read the answer back.
 function appSay(text, language, then, options = {}) {
-  state.explain.lastSaid = { text, language };
+  state.explain.lastSaid = { parts: [{ text, language }] };
   state.explain.teachingOnScreen = Boolean(options.teaching);
   $('explain-caption').textContent = text;
-  addLog('app', options.teaching ? 'I explained the concept aloud. Tap "Hear it again" to listen once more.' : text);
+  addLog('app', options.teaching ? 'I explained the concept aloud.' : text);
   $('explain-status').textContent = 'Speaking…';
   speak(text, language, () => {
     $('explain-status').textContent = 'Your turn. Tap the mic.';
@@ -345,10 +373,37 @@ function appSay(text, language, then, options = {}) {
   });
 }
 
+// Clears the screen before the student speaks: the teaching text, or the last score.
 function hideTeaching() {
-  if (!state.explain.teachingOnScreen) return;
-  state.explain.teachingOnScreen = false;
-  $('explain-caption').textContent = 'Now explain it in your own words.';
+  const ex = state.explain;
+  if (ex.scoreOnScreen) {
+    ex.scoreOnScreen = false;
+    $('explain-score').hidden = true;
+  }
+  if (!ex.teachingOnScreen) return;
+  ex.teachingOnScreen = false;
+  $('explain-caption').textContent = '';
+  showQuestion();
+}
+
+function showQuestion() {
+  const q = state.explain.question;
+  const line = $('explain-question');
+  if (!q) { line.hidden = true; return; }
+  line.innerHTML = `${escapeHtml(q.text)} <span>${q.marks} mark${q.marks === 1 ? '' : 's'}</span>`;
+  line.hidden = false;
+}
+
+// Reads the exam question aloud, in English, as it would appear in the paper.
+function askQuestion() {
+  const q = state.explain.question;
+  if (!q) return;
+  showQuestion();
+  const text = `Question, for ${q.marks} mark${q.marks === 1 ? '' : 's'}. ${q.text}`;
+  state.explain.lastSaid = { parts: [{ text, language: 'English' }] };
+  addLog('app', `Question (${q.marks} marks): ${q.text}`);
+  $('explain-status').textContent = 'Speaking…';
+  speak(text, 'English', () => { $('explain-status').textContent = 'Your turn. Tap the mic and answer.'; });
 }
 
 function renderRecall(result) {
@@ -1029,17 +1084,25 @@ function sparklineSvg(history) {
     </div>`;
 }
 
-// Learn first: the app explains the concept, then the student explains it back.
-// A concept the student has already explained well is not taught again.
+// Learn first: the app teaches the concept in the home language, then asks the exam question in English.
+// A concept the student has already answered well is not taught again; the question comes straight away.
 async function showLearnFirst(conceptId) {
+  const ex = state.explain;
+  ex.question = null;
+  ex.scoreOnScreen = false;
+  $('explain-question').hidden = true;
+  $('explain-score').hidden = true;
+  $('explain-caption').textContent = '';
   try {
     const res = await fetch(`/api/learn?conceptId=${encodeURIComponent(conceptId)}&language=${encodeURIComponent(state.language)}`);
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Could not load');
-    if (state.explain.conceptId !== conceptId) return; // the student moved to another concept
-    appSay(data.say, data.lang, null, { teaching: !data.learned });
+    if (ex.conceptId !== conceptId) return; // the student moved to another concept
+    ex.question = data.question;
+    if (data.say) appSay(data.say, data.lang, askQuestion, { teaching: true });
+    else askQuestion();
   } catch (err) {
-    appSay('Explain it to me in your own words.', 'English');
+    $('explain-status').textContent = 'Could not load this concept. Check your connection and try again.';
   }
 }
 
@@ -1047,7 +1110,7 @@ $('explain-replay').addEventListener('click', () => {
   const last = state.explain.lastSaid;
   if (!last) return;
   $('explain-status').textContent = 'Speaking…';
-  speak(last.text, last.language, () => { $('explain-status').textContent = 'Your turn. Tap the mic.'; });
+  speakParts(last.parts, () => { $('explain-status').textContent = 'Your turn. Tap the mic.'; });
 });
 $('explain-show-text').addEventListener('click', () => {
   const log = $('explain-log');

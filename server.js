@@ -341,21 +341,34 @@ function matchTerms(text, concept) {
 
 // ---------- demo grading (no key, deterministic) ----------
 
+// The exam question for a concept. One mark for each key point, as in a school marking scheme.
+function examQuestion(concept) {
+  const marks = Math.max(1, Math.min(3, concept.keyTerms.length));
+  return { text: `Write a short note on ${concept.name.charAt(0).toLowerCase() + concept.name.slice(1)}.`, marks };
+}
+
+// Marks the answer against the key points: one mark for each point the student states.
 function demoGradeExplain(concept, answer) {
   const text = String(answer || '').toLowerCase();
   const { hits, maybe } = matchTerms(answer, concept);
   const missing = concept.keyTerms.filter((t) => !hits.includes(t));
   const trap = concept.misconceptions.find((m) => m.triggers.some((t) => text.includes(t.toLowerCase())));
-
-  let score = (hits.length / concept.keyTerms.length) * 100;
-  if (trap) score -= 20;
-
+  const maxMarks = examQuestion(concept).marks;
+  let marks = Math.round((hits.length / concept.keyTerms.length) * maxMarks);
+  if (trap) marks = Math.max(0, marks - 1);
+  const feedback = trap
+    ? trap.correction
+    : !missing.length
+      ? 'Every point is correct.'
+      : hits.length
+        ? `You stated ${hits.join(' and ')} correctly. You did not mention ${missing.join(' or ')}.`
+        : `You did not mention ${missing.join(', ')}.`;
   return {
-    score: clampScore(score),
-    gotRight: hits.length ? `You stated ${hits.slice(0, 3).join(', ')} correctly.` : 'No key point has been stated yet.',
-    fix: trap ? trap.correction : missing.length ? `Include ${missing[0]} in your answer.` : 'Nothing is missing.',
-    followUp: trap ? trap.followUp : concept.followUp,
-    feedback: demoFeedback(concept, clampScore(score), hits, missing),
+    marks,
+    maxMarks,
+    score: clampScore((marks / maxMarks) * 100),
+    feedback,
+    modelAnswer: concept.definition,
     didYouMean: maybe,
     source: 'demo',
   };
@@ -414,29 +427,36 @@ async function claudeJson(system, user, maxTokens = 500) {
   return JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
 }
 
-async function claudeGradeExplain(concept, answer, language, lastQuestion) {
+async function claudeGradeExplain(concept, answer, language) {
+  const question = examQuestion(concept);
   const system =
-    'You are an experienced science teacher preparing an Indian government school student for the Class 8 Science exam. The lesson is spoken, not written. ' +
-    `The student explains aloud in ${language}; exam terms may be in English. Assess the MEANING, never the ` +
-    'pronunciation or grammar. Accept key terms in either language. Never give the full answer; make the student state it. ' +
-    `Write "feedback" and "followUp" in clear, correct, standard spoken ${language}, in ${language} script: the way a good teacher speaks in class. ` +
-    'No slang, no fillers, no jokes, no pet names, no exclamations. Keep every science word in English, exactly as it is written in the exam. ' +
-    'They will be read aloud, so use short, complete sentences and no symbols or numbers. ' +
-    '"feedback" is one exact sentence: say which point the student stated correctly and which point is missing or wrong. Do not praise beyond the word for "correct". ' +
-    '"followUp" is one precise question, worded as an exam question would be, on the point that is missing or wrong; if nothing is missing, a question that applies the concept. ' +
-    'Reply ONLY with JSON: {"score":0-100,"feedback":"...",' +
-    '"gotRight":"one short sentence","fix":"the specific misconception or missing idea, one short sentence",' +
-    '"followUp":"under 20 words"}.';
+    'You are an experienced science teacher marking a spoken answer, to prepare an Indian government school student for the Class 8 Science exam. ' +
+    `The student may answer in ${language}, in English, or in a mix; speech-to-text may have misheard words. ` +
+    'Mark the MEANING only, never the pronunciation, grammar or language used. ' +
+    `The question carries ${question.marks} marks: one mark for each marking point that the student states correctly. Be fair and exact. ` +
+    `"feedback" is ONE sentence in clear, correct, standard spoken ${language}, in ${language} script, the way a good teacher speaks in class: ` +
+    'say which point was correct and which point is missing or wrong; if nothing is missing, say that every point is correct. ' +
+    'No slang, no fillers, no pet names, no exclamations, no numbers. Keep every science word in English. ' +
+    '"modelAnswer" is the answer that earns full marks: two short English sentences, in textbook wording, using every marking point. ' +
+    'Both will be read aloud, so use no symbols. ' +
+    `Reply ONLY with JSON: {"marks":0-${question.marks},"feedback":"...","modelAnswer":"..."}.`;
   const user =
-    (lastQuestion ? `Your last question to the student (they may be answering it): ${lastQuestion}\n` : '') +
-    `Concept: ${concept.name}\n` +
-    `Reference definition (for you only, do not reveal): ${concept.definition}\n` +
-    `Key terms: ${concept.keyTerms.join(', ')}\n` +
-    `Known misconceptions: ${concept.misconceptions.map((m) => m.correction).join(' | ')}\n` +
-    `Student said: """${answer}"""`;
+    `Question: ${question.text} (${question.marks} marks)\n` +
+    `Marking points: ${concept.keyTerms.join('; ')}\n` +
+    `Textbook definition: ${concept.definition}\n` +
+    (concept.misconceptions.length ? `Common mistakes: ${concept.misconceptions.map((m) => m.correction).join(' | ')}\n` : '') +
+    `Student's answer: """${answer}"""`;
   // Indian scripts take many tokens, so allow room.
   const result = await claudeJson(system, user, 1200);
-  return { ...result, score: clampScore(result.score), source: 'claude' };
+  const marks = Math.max(0, Math.min(question.marks, Math.round(Number(result.marks) || 0)));
+  return {
+    marks,
+    maxMarks: question.marks,
+    score: clampScore((marks / question.marks) * 100),
+    feedback: String(result.feedback || '').slice(0, 400),
+    modelAnswer: String(result.modelAnswer || concept.definition).slice(0, 400),
+    source: 'claude',
+  };
 }
 
 async function claudeGradeRecall(concept, answer, language) {
@@ -1068,6 +1088,7 @@ async function handleApi(req, res, url) {
 
     // Grounded feedback: name the concept and its source so the student can see where it comes from.
     result.citation = { concept: concept.name, source: sourceFor(concept) };
+    result.question = examQuestion(concept);
 
     const meta = body.meta && typeof body.meta === 'object' ? body.meta : {};
     const progress = loadProgress(studentId);
@@ -1075,6 +1096,8 @@ async function handleApi(req, res, url) {
       type: 'explain',
       conceptId: concept.id,
       score: result.score,
+      marks: result.marks,
+      maxMarks: result.maxMarks,
       at: Date.now(),
       language,
       meta: {
@@ -1119,11 +1142,11 @@ async function handleApi(req, res, url) {
     const language = LANGUAGES.includes(requested) ? requested : 'Hindi';
     const memory = loadProgress(studentId).memory || {};
     const learned = Boolean(memory[concept.id] && memory[concept.id].lastResult === 'correct');
-    let say = learned
-      ? `You have studied ${concept.name}. Explain it in your own words.`
-      : `${concept.definition} Now explain this in your own words.`;
+    const question = examQuestion(concept);
+    // A concept already answered well is not taught again: the question comes straight away.
+    let say = learned ? '' : concept.definition;
     let lang = 'English';
-    if (API_KEY) {
+    if (API_KEY && !learned) {
       try {
         const system =
           `You are an experienced science teacher preparing a Class 8 student for a school exam. The lesson is spoken. The student speaks ${language} at home. ` +
@@ -1132,7 +1155,7 @@ async function handleApi(req, res, url) {
           'This will be read aloud, so use short, complete sentences and no lists or symbols. ' +
           (learned
             ? 'The student has already studied this concept. In one sentence, instruct them to explain it in their own words. '
-            : 'State the definition precisely. Give one everyday example. Repeat the key science words once. Then, in one sentence, instruct the student to explain it in their own words. Four or five short sentences in all. ') +
+            : 'State the definition precisely. Give one everyday example. Repeat the key science words once. Do not ask a question and do not give an instruction at the end. Three or four short sentences in all. ') +
           'Reply ONLY with JSON: {"text":"..."}';
         const result = await claudeJson(system, `Concept: ${concept.name}. Reference: ${concept.definition}`, 1500);
         if (result.text) {
@@ -1143,7 +1166,7 @@ async function handleApi(req, res, url) {
         console.error(err.message);
       }
     }
-    return sendJson(res, 200, { say, lang, learned, source: lang === 'English' ? 'demo' : 'claude' });
+    return sendJson(res, 200, { say, lang, learned, question, source: lang === 'English' ? 'demo' : 'claude' });
   }
 
   if (req.method === 'POST' && url.pathname === '/api/english') {

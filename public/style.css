@@ -375,3 +375,10 @@ header.top { position: relative; }
 #setup-plan .link { background: transparent; color: var(--accent); min-height: 0; padding: 2px 0; font-size: 13px; }
 #explain-chips { overflow-x: auto; flex-wrap: nowrap; }
 #explain-chips button { white-space: nowrap; flex: 0 0 auto; }
+
+/* Explain as a spoken exam: one question line, and a large score after each answer. Everything else is said aloud. */
+#screen-explain .exam-q { flex: 0 0 auto; margin: 0; text-align: center; font-size: 17px; font-weight: 600; line-height: 1.35; color: var(--ink); }
+#screen-explain .exam-q[hidden], #screen-explain .score-big[hidden] { display: none; }
+#screen-explain .exam-q span { display: inline-block; margin-left: 6px; font-size: 12px; font-weight: 700; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 1px 9px; white-space: nowrap; vertical-align: middle; }
+#screen-explain .score-big { margin: 0; font-size: 64px; font-weight: 800; line-height: 1; color: var(--ink); }
+#screen-explain .score-big small { font-size: 34px; font-weight: 600; color: var(--muted); }
