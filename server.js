@@ -512,40 +512,93 @@ async function sarvamSpeak(text, languageCode) {
 // ---------- exam setup (by voice or text) ----------
 
 // Demo parser: reads the common phrasing from a spoken description. Claude mode uses claudeParseExam.
-function parseExamDemo(text) {
-  const t = text.toLowerCase();
-  const cls = t.match(/class\s*(\d{1,2})/);
-  const subjects = { science: 'Science', maths: 'Maths', math: 'Maths', english: 'English', social: 'Social Science' };
+// "asked" is the question the app last put to the student, so a short answer such as "eight" or "5 to 10" is understood.
+const NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13 };
+
+function parseExamDemo(text, asked) {
+  let t = ' ' + text.toLowerCase() + ' ';
+  for (const [word, n] of Object.entries(NUMBER_WORDS)) t = t.replace(new RegExp('\\b' + word + '\\b', 'g'), String(n));
+  const about = String(asked || '').toLowerCase();
+  const subjects = { science: 'Science', maths: 'Maths', math: 'Maths', english: 'English', social: 'Social Science', hindi: 'Hindi' };
   const subjectKey = Object.keys(subjects).find((k) => t.includes(k));
-  const chapters = t.match(/chapters?\s*(\d{1,2})\s*(?:to|-|through|till)\s*(\d{1,2})/);
-  const date = t.match(/(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*/);
+  const month = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*';
+  const dayFirst = t.match(new RegExp('(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?' + month));
+  const monthFirst = t.match(new RegExp('\\b' + month + '\\s+(\\d{1,2})(?:st|nd|rd|th)?'));
   const pct = t.match(/(\d{1,3})\s*(?:%|percent)/);
 
   let examDate = null;
-  if (date) {
-    const month = MONTHS.indexOf(date[2]);
-    const now = new Date();
-    let year = now.getFullYear();
-    if (new Date(year, month, Number(date[1])) < now) year += 1;
-    examDate = `${year}-${String(month + 1).padStart(2, '0')}-${String(date[1]).padStart(2, '0')}`;
+  const day = dayFirst ? Number(dayFirst[1]) : monthFirst ? Number(monthFirst[2]) : null;
+  const monthName = dayFirst ? dayFirst[2] : monthFirst ? monthFirst[1] : null;
+  if (day && monthName) {
+    const m = MONTHS.indexOf(monthName);
+    const [y, mm, dd] = todayKey().split('-').map(Number);
+    let year = y;
+    if (m + 1 < mm || (m + 1 === mm && day < dd)) year += 1;
+    examDate = `${year}-${String(m + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
   }
+  // Take the date words out, so "12" in "12 December" is not read as a class or a chapter.
+  const rest = t.replace(dayFirst ? dayFirst[0] : monthFirst ? monthFirst[0] : '', ' ');
+
+  let cls = rest.match(/(?:class|grade|standard)\s*(\d{1,2})/) || rest.match(/(\d{1,2})(?:st|nd|rd|th)\s*(?:class|grade|standard)/);
+  let chapters = rest.match(/(?:chapters?|lessons?|units?)\s*(\d{1,2})\s*(?:to|-|through|till|until|and)\s*(\d{1,2})/);
+  if (!chapters) {
+    const single = rest.match(/(?:chapter|lesson|unit)\s*(\d{1,2})/);
+    if (single) chapters = [null, single[1], single[1]];
+  }
+  // A bare answer to the app's question: "5 to 10" is the chapters; a single number is the class if that was asked, else the chapter.
+  if (!chapters && about.includes('chapter')) {
+    const range = rest.match(/(\d{1,2})\s*(?:to|-|through|till|until|and)\s*(\d{1,2})/);
+    const one = rest.match(/\b(\d{1,2})\b/);
+    if (range) chapters = [null, range[1], range[2]];
+    else if (one && !cls && !about.includes('class')) chapters = [null, one[1], one[1]];
+  }
+  if (!cls && !chapters && about.includes('class')) cls = rest.match(/\b(\d{1,2})\b/);
 
   return {
     class: cls ? Number(cls[1]) : null,
     subject: subjectKey ? subjects[subjectKey] : null,
-    chapters: chapters ? [Number(chapters[1]), Number(chapters[2])] : null,
+    chapters: chapters ? [Number(chapters[1]), Number(chapters[2])].sort((x, y) => x - y) : null,
+    topics: null,
     examDate,
     preparedPct: pct ? Number(pct[1]) : null,
   };
 }
 
-async function claudeParseExam(text) {
+async function claudeParseExam(text, known, asked) {
   const system =
-    "Extract exam details from a student's spoken description. Reply ONLY with JSON: " +
+    "Extract exam details from what a student just said. Speech-to-text may have misheard words, so read for meaning. Reply ONLY with JSON: " +
     '{"class":number|null,"subject":string|null,"chapters":[from,to]|null,"topics":["chapter or topic names, if the student named any"]|null,' +
     '"examDate":"YYYY-MM-DD"|null,"preparedPct":number|null}. ' +
-    `Today is ${todayKey()}; a date with no year means the next such date. Use null for anything not stated. Do not guess.`;
+    `Today is ${todayKey()}; a date with no year means the next such date. Use null for anything the student did not state. Do not guess.` +
+    (asked ? ` The app had just asked the student: "${asked}". A short reply answers that question.` : '') +
+    (known ? ` Already known from earlier (do not repeat it, use null): ${JSON.stringify(known)}.` : '');
   return claudeJson(system, text);
+}
+
+// Keeps only well-formed details. Used on what the model returns and on what the app sends back as already known.
+function cleanExam(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const cls = Number(r.class);
+  const ch = Array.isArray(r.chapters) ? r.chapters.map(Number).filter((n) => Number.isInteger(n) && n > 0 && n < 100) : [];
+  const topics = Array.isArray(r.topics) ? r.topics.map((x) => String(x).slice(0, 80)).filter(Boolean).slice(0, 30) : [];
+  const pct = Number(r.preparedPct);
+  return {
+    class: Number.isInteger(cls) && cls >= 1 && cls <= 12 ? cls : null,
+    subject: typeof r.subject === 'string' && r.subject.trim() ? r.subject.trim().slice(0, 40).replace(/^./, (c) => c.toUpperCase()) : null,
+    chapters: ch.length ? [Math.min(...ch), Math.max(...ch)] : null,
+    topics: topics.length ? topics : null,
+    examDate: typeof r.examDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.examDate) ? r.examDate : null,
+    preparedPct: r.preparedPct != null && pct >= 0 && pct <= 100 ? pct : null,
+  };
+}
+
+// What the student said now replaces an earlier detail; anything not mentioned now is kept.
+function mergeExam(known, fresh) {
+  const merged = {};
+  for (const key of ['class', 'subject', 'chapters', 'topics', 'examDate', 'preparedPct']) {
+    merged[key] = fresh[key] != null ? fresh[key] : known[key];
+  }
+  return merged;
 }
 
 function examQuestions(parsed) {
@@ -555,6 +608,31 @@ function examQuestions(parsed) {
   if (!parsed.chapters && !(parsed.topics && parsed.topics.length)) questions.push('Which chapters does the exam cover?');
   if (!parsed.examDate) questions.push('When is the exam?');
   return questions;
+}
+
+// One question that names everything still missing, so the student is asked once.
+function examAsk(parsed) {
+  const need = [];
+  if (!parsed.class) need.push('your class');
+  if (!parsed.subject) need.push('the subject');
+  if (!parsed.chapters && !(parsed.topics && parsed.topics.length)) need.push('the chapters');
+  if (!parsed.examDate) need.push('the exam date');
+  if (need.length <= 1) return examQuestions(parsed)[0] || '';
+  return `I still need ${need.slice(0, -1).join(', ')} and ${need[need.length - 1]}.`;
+}
+
+// A short line of what is understood so far, shown on the Setup screen.
+function examHave(parsed) {
+  const parts = [];
+  if (parsed.class) parts.push(`Class ${parsed.class}`);
+  if (parsed.subject) parts.push(parsed.subject);
+  if (parsed.chapters) parts.push(parsed.chapters[0] === parsed.chapters[1] ? `Chapter ${parsed.chapters[0]}` : `Chapters ${parsed.chapters[0]} to ${parsed.chapters[1]}`);
+  else if (parsed.topics && parsed.topics.length) parts.push(parsed.topics.join(', '));
+  if (parsed.examDate) {
+    const [, m, d] = parsed.examDate.split('-').map(Number);
+    parts.push(`${d} ${MONTHS[m - 1].replace(/^./, (c) => c.toUpperCase())}`);
+  }
+  return parts.join(' · ');
 }
 
 // ---------- learner memory, review, rapid-fire, adaptive language ----------
@@ -1108,27 +1186,35 @@ async function handleApi(req, res, url) {
     const text = String(body.text || '').slice(0, 1000);
     if (!text.trim()) return sendJson(res, 400, { error: 'Empty description' });
 
-    let parsed;
+    // Details understood in earlier turns come back from the app, so nothing already said is asked again.
+    const known = cleanExam(body.known);
+    const hasKnown = Object.values(known).some((v) => v != null);
+    const asked = String(body.asked || '').slice(0, 200);
+    const simple = parseExamDemo(text, asked);
+    let fresh = simple;
     let source = 'demo';
     if (API_KEY) {
       try {
-        parsed = await claudeParseExam(text);
+        fresh = cleanExam(await claudeParseExam(text, hasKnown ? known : null, asked));
+        // If the model missed a detail that the plain reading found, keep the plain reading.
+        fresh = mergeExam(parseExamDemo(text, ''), fresh);
         source = 'claude';
       } catch (err) {
         console.error(err.message);
-        parsed = parseExamDemo(text);
         source = 'demo-fallback';
       }
-    } else {
-      parsed = parseExamDemo(text);
     }
+    const parsed = mergeExam(known, fresh);
 
     const missing = examQuestions(parsed);
     if (missing.length) {
-      return sendJson(res, 200, { parsed, missing, saved: false, source, message: 'A few details are missing.', say: missing[0] });
+      const say = examAsk(parsed);
+      return sendJson(res, 200, { parsed, have: examHave(parsed), missing, saved: false, source, message: say, say });
     }
     if (parsed.examDate < todayKey()) {
-      return sendJson(res, 200, { parsed, missing: ['When is the exam? That date has passed.'], saved: false, source, message: 'That date has passed.', say: 'That date has passed. When is the exam?' });
+      parsed.examDate = null;
+      const say = 'That date has passed. When is the exam?';
+      return sendJson(res, 200, { parsed, have: examHave(parsed), missing: [say], saved: false, source, message: say, say });
     }
 
     const progress = loadProgress(studentId);
@@ -1143,7 +1229,7 @@ async function handleApi(req, res, url) {
       }
       if (!hasTopics) {
         const ask = 'Tell me the names of the chapters in this exam, so I can list every concept.';
-        return sendJson(res, 200, { parsed, missing: [ask], saved: false, source, message: 'I need the chapter names.', say: ask });
+        return sendJson(res, 200, { parsed, have: examHave(parsed), missing: [ask], saved: false, source, message: ask, say: ask });
       }
       try {
         const drafted = await claudeDraftConcepts(parsed);

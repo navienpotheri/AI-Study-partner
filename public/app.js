@@ -159,57 +159,14 @@ function attachPushToTalk(prefix) {
     return;
   }
 
-  const recognizer = new Recognition();
-  recognizer.lang = LANG_CODES[state.language] || 'en-IN';
-  recognizer.interimResults = false;
-  recognizer.continuous = false;
-  recognizer.maxAlternatives = 1;
-
-  let heard = null;
-  let errored = '';
-  recognizer.onresult = (event) => {
-    const best = event.results[0][0];
-    // Some browsers report 0 when they are unsure; treat that as "no score", not as "not heard".
-    const confidence = typeof best.confidence === 'number' && best.confidence > 0 ? best.confidence : 1;
-    heard = { text: best.transcript, confidence };
-  };
-  recognizer.onerror = (event) => {
-    heard = null;
-    if (event.error === 'not-allowed') errored = 'The microphone is blocked. Allow it for this site, or type below.';
-    else if (event.error === 'no-speech') errored = "I didn't hear anything. Hold the mic and speak, or type below.";
-    else errored = 'The microphone did not work. Try again, or type below.';
-  };
-  recognizer.onend = () => {
-    mic.classList.remove('listening');
-    mic.classList.remove('busy');
-    if (errored) {
-      $(`${prefix}-status`).textContent = errored;
-      errored = '';
-      heard = null;
-      return;
-    }
-    handleHeard(prefix, heard);
-    heard = null;
-  };
-
-  const start = (event) => {
-    event.preventDefault();
-    heard = null;
-    errored = '';
-    recognizer.lang = LANG_CODES[state.language] || 'en-IN';
-    mic.classList.add('listening');
-    $(`${prefix}-status`).textContent = 'Listening… tap the mic again when you finish.';
-    try { recognizer.start(); } catch (err) { /* already started */ }
-  };
-  const stop = () => {
-    if (!mic.classList.contains('listening')) return;
-    $(`${prefix}-status`).textContent = 'Processing…';
-    mic.classList.add('busy');
-    try { recognizer.stop(); } catch (err) { /* ignore */ }
-  };
-
-  // Tap once to start speaking, tap again when you finish. No long-press.
-  mic.addEventListener('click', () => toggleMic(prefix, mic, start, stop));
+  // Tap once to start speaking, tap again when you finish. Listening continues through pauses.
+  mic.addEventListener('click', () => {
+    if (mic.classList.contains('busy')) return;
+    stopSpeaking();
+    hideTeaching();
+    if (stopFallback) return stopFallback();
+    listenWithPhoneSpeech(prefix, mic);
+  });
 }
 
 // Low confidence means we do not grade. We show what was heard and ask again.
@@ -542,28 +499,38 @@ function insertExamScreen() {
   attachPushToTalk('rapid');
 }
 
-// Exam setup by voice or text. If a detail is missing, the app asks for it and adds the answer to what was said before.
+// Exam setup by voice or text. The app keeps the details it has understood so far (class, subject, chapters, date).
+// Each new answer only fills what is missing, so nothing already said is asked again.
 async function submitSetup(text) {
   const status = $('setup-status');
   const box = $('setup-result');
-  const full = state.setup.draft ? `${state.setup.draft}. ${text}` : text;
   status.textContent = 'Reading your exam…';
   try {
     const res = await fetch('/api/exam-setup', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text: full, language: state.language }),
+      body: JSON.stringify({ text, known: state.setup.known || null, asked: state.setup.asked || '', language: state.language }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Request failed');
     status.textContent = '';
     box.hidden = false;
     if (data.missing.length) {
-      state.setup.draft = full;
-      box.innerHTML = `<p class="fix">${escapeHtml(data.missing[0])}</p>
-        <p class="note">Tap the mic and answer. I will remember the rest.</p>`;
+      state.setup.known = data.parsed;
+      state.setup.asked = data.say || data.missing[0];
+      box.innerHTML = `${data.have ? `<p class="note">So far: <strong>${escapeHtml(data.have)}</strong></p>` : ''}
+        <p class="fix">${escapeHtml(data.say || data.missing[0])}</p>
+        <p class="note">Tap the mic and say only that. <button type="button" class="link" id="setup-reset">Start again</button></p>`;
+      $('setup-reset').addEventListener('click', () => {
+        state.setup.known = null;
+        state.setup.asked = '';
+        stopSpeaking();
+        box.hidden = true;
+        $('setup-heard').textContent = '';
+      });
     } else {
-      state.setup.draft = '';
+      state.setup.known = null;
+      state.setup.asked = '';
       box.innerHTML = `<p class="${data.saved ? 'good' : 'fix'}">${escapeHtml(data.message)}</p>`;
       if (data.saved) await loadChapter();
     }
@@ -859,41 +826,71 @@ function toggleMic(prefix, mic, start, stop) {
   else start({ preventDefault() {} });
 }
 
+// Exam details (class, subject, chapter numbers, date) are said in English, so Setup listens in Indian English.
+function speechLang(prefix) {
+  return prefix === 'setup' ? 'en-IN' : (LANG_CODES[state.language] || 'en-IN');
+}
+
 function listenWithPhoneSpeech(prefix, mic) {
   const status = $(`${prefix}-status`);
-  const recognizer = new Recognition();
-  recognizer.lang = LANG_CODES[state.language] || 'en-IN';
-  recognizer.interimResults = false;
-  recognizer.maxAlternatives = 1;
-  let heard = null;
+  const heardLine = $(`${prefix}-heard`);
+  let collected = '';   // finished stretches of speech
+  let current = '';     // the stretch being spoken now
   let errored = '';
-  recognizer.onresult = (event) => {
-    const best = event.results[0][0];
-    heard = { text: best.transcript, confidence: typeof best.confidence === 'number' && best.confidence > 0 ? best.confidence : 1 };
-  };
-  recognizer.onerror = (event) => {
-    errored = event.error === 'not-allowed'
-      ? 'The microphone is blocked. Allow it for this site, or type below.'
-      : event.error === 'no-speech'
-        ? "I didn't hear anything. Tap the mic and speak, or type below."
-        : 'The microphone did not work. Try again, or type below.';
-  };
-  // Some phones (iPhones especially) never report that listening has ended.
-  // So finishing is forced: a second tap always ends the turn within 1.5 seconds.
   let done = false;
+  let stopping = false;
+  let recognizer = null;
+
   const finish = () => {
     if (done) return;
     done = true;
     stopFallback = null;
     mic.classList.remove('listening');
-    if (errored) {
+    const text = `${collected} ${current}`.trim();
+    if (!text && errored) {
       status.textContent = errored;
       return;
     }
-    handleHeard(prefix, heard);
+    handleHeard(prefix, text ? { text, confidence: 1 } : null);
   };
-  recognizer.onend = finish;
+
+  // The phone stops listening at the first pause. Until the student taps again, start listening again and keep the words.
+  const listen = () => {
+    recognizer = new Recognition();
+    recognizer.lang = speechLang(prefix);
+    recognizer.interimResults = true;
+    recognizer.continuous = true;
+    recognizer.maxAlternatives = 1;
+    recognizer.onresult = (event) => {
+      let text = '';
+      for (let i = 0; i < event.results.length; i++) text += event.results[i][0].transcript + ' ';
+      current = text.trim();
+      heardLine.textContent = `${collected} ${current}`.trim();
+    };
+    recognizer.onerror = (event) => {
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        errored = 'The microphone is blocked. Allow it for this site, or type below.';
+        stopping = true;
+      } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
+        errored = 'The microphone did not work. Try again, or type below.';
+      } else if (!errored) {
+        errored = "I didn't hear anything. Tap the mic and speak, or type below.";
+      }
+    };
+    recognizer.onend = () => {
+      collected = `${collected} ${current}`.trim();
+      current = '';
+      if (done) return;
+      if (stopping) return finish();
+      try { listen(); } catch (err) { finish(); }
+    };
+    recognizer.start();
+  };
+
+  // Some phones (iPhones especially) never report that listening has ended.
+  // So finishing is forced: a second tap always ends the turn within 1.5 seconds.
   stopFallback = () => {
+    stopping = true;
     status.textContent = 'Processing…';
     try { recognizer.stop(); } catch (err) { /* already stopped */ }
     setTimeout(() => {
@@ -901,11 +898,11 @@ function listenWithPhoneSpeech(prefix, mic) {
       finish();
     }, 1500);
   };
-  // Never listen for more than 25 seconds.
-  setTimeout(() => { if (!done && stopFallback) stopFallback(); }, 25000);
+  // Never listen for more than 40 seconds.
+  setTimeout(() => { if (!done && !stopping && stopFallback) stopFallback(); }, 40000);
   mic.classList.add('listening');
   status.textContent = 'Listening… tap the mic again when you finish.';
-  recognizer.start();
+  try { listen(); } catch (err) { errored = 'The microphone did not work. Try again, or type below.'; finish(); }
 }
 
 // ---------- Sarvam recording (used when the server has a Sarvam key) ----------
@@ -951,7 +948,7 @@ async function transcribe(prefix, blob) {
   const mic = $(`${prefix}-mic`);
   const status = $(`${prefix}-status`);
   try {
-    const res = await fetch(`/api/transcribe?lang=${encodeURIComponent(state.language)}`, {
+    const res = await fetch(`/api/transcribe?lang=${encodeURIComponent(prefix === 'setup' ? 'English' : state.language)}`, {
       method: 'POST',
       headers: { 'content-type': blob.type || 'audio/webm' },
       body: blob,
