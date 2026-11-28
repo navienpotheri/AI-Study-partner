@@ -435,8 +435,8 @@ async function claudeGradeExplain(concept, answer, language) {
     'Mark the MEANING only, never the pronunciation, grammar or language used. ' +
     `The question carries ${question.marks} marks: one mark for each marking point that the student states correctly. Be fair and exact. ` +
     `"feedback" is ONE sentence in clear, correct, standard spoken ${language}, in ${language} script, the way a good teacher speaks in class: ` +
-    'say which point was correct and which point is missing or wrong; if nothing is missing, say that every point is correct. ' +
-    'No slang, no fillers, no pet names, no exclamations, no numbers. Keep every science word in English. ' +
+    'speak directly to the student as "you" (never "the student"); say which point was correct and which point is missing or wrong; if nothing is missing, say that every point is correct. ' +
+    'No slang, no fillers, no pet names, no exclamations, no numbers. Keep every science word in English letters, exactly as in the exam (force, push, pull): never translate a science word. ' +
     '"modelAnswer" is the answer that earns full marks: two short English sentences, in textbook wording, using every marking point. ' +
     'Both will be read aloud, so use no symbols. ' +
     `Reply ONLY with JSON: {"marks":0-${question.marks},"feedback":"...","modelAnswer":"..."}.`;

@@ -319,7 +319,8 @@ function renderExplain(result) {
   const maybe = (result.didYouMean || []).map((m) => `Did you mean ${m.term}?`).join(' ');
 
   // On screen: the score only. Everything else is spoken, and kept under "Show conversation".
-  $('explain-caption').textContent = '';
+  $('explain-caption').textContent = finished ? '' : result.modelAnswer;
+  ex.teachingOnScreen = !finished;
   $('explain-score').innerHTML = `${result.marks}<small>/${result.maxMarks}</small>`;
   $('explain-score').hidden = false;
   ex.scoreOnScreen = true;
@@ -346,7 +347,7 @@ function renderExplain(result) {
       renderChips('explain');
       return;
     }
-    $('explain-status').textContent = finished ? "That completes today's lesson." : 'Your turn. Tap the mic and answer again.';
+    $('explain-status').textContent = finished ? "That completes today's lesson." : 'Memorise it. Tap the mic when you are ready to answer again.';
   });
 }
 
@@ -368,7 +369,7 @@ function appSay(text, language, then, options = {}) {
   $('explain-status').textContent = 'Speaking…';
   speak(text, language, () => {
     $('explain-status').textContent = 'Your turn. Tap the mic.';
-    hideTeaching();
+    if (!options.teaching) hideTeaching();
     if (then) then();
   });
 }
@@ -403,7 +404,11 @@ function askQuestion() {
   state.explain.lastSaid = { parts: [{ text, language: 'English' }] };
   addLog('app', `Question (${q.marks} marks): ${q.text}`);
   $('explain-status').textContent = 'Speaking…';
-  speak(text, 'English', () => { $('explain-status').textContent = 'Your turn. Tap the mic and answer.'; });
+  speak(text, 'English', () => {
+    $('explain-status').textContent = state.explain.teachingOnScreen
+      ? 'Take your time to memorise it. Tap the mic when you are ready.'
+      : 'Your turn. Tap the mic and answer.';
+  });
 }
 
 function renderRecall(result) {

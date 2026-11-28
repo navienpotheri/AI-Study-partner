@@ -344,7 +344,7 @@ header.top { position: relative; }
 /* Explain, voice-first: the mic is the screen. Captions are short; text is optional. */
 #screen-explain.active { overflow-y: auto; gap: 8px; }
 #screen-explain .voice-stage { flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 8px 4px; text-align: center; }
-#screen-explain .caption { margin: 0; font-size: 19px; line-height: 1.45; max-width: 34ch; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+#screen-explain .caption { margin: 0; font-size: 19px; line-height: 1.45; max-width: 34ch; display: -webkit-box; -webkit-line-clamp: 12; -webkit-box-orient: vertical; overflow: hidden; }
 #screen-explain .mic-hero {
   flex: 0 0 auto; width: 184px; height: 184px; border-radius: 50%; padding: 0; margin: 10px 0 4px;
   font-size: 76px; line-height: 1; background: var(--accent); color: var(--accent-ink);
