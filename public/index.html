@@ -30,8 +30,8 @@
       <div class="cards">
         <button class="card-btn tint-explain" data-go="explain"><span class="ico" aria-hidden="true">&#127897;</span><span class="name">Explain</span><span class="sub">Say it in your own words</span></button>
         <button class="card-btn tint-recall" data-go="recall"><span class="ico" aria-hidden="true">&#129504;</span><span class="name">Recall</span><span class="sub">Say it from memory</span></button>
-        <button class="card-btn tint-rapid" data-go="rapid"><span class="ico" aria-hidden="true">&#9889;</span><span class="name">Rapid-fire</span><span class="sub">Quick questions, weakest first</span></button>
-        <button class="card-btn tint-exam" data-go="today"><span class="ico" aria-hidden="true">&#128214;</span><span class="name">Today</span><span class="sub">Today's items from your plan</span></button>
+        <button class="card-btn tint-rapid" data-go="rapid"><span class="ico" aria-hidden="true">&#9889;</span><span class="name">Rapid-fire test</span><span class="sub">Quick questions, weakest first</span></button>
+        <button class="card-btn tint-exam" data-go="today"><span class="ico" aria-hidden="true">&#128214;</span><span class="name">Today's lesson</span><span class="sub">Today's items from your plan</span></button>
       </div>
     </section>
 
@@ -41,10 +41,14 @@
         <button class="back" data-go="home">&larr; Back</button>
         <span class="concept-tag" id="hero-name">Cell</span>
       </div>
+      <p id="explain-source" class="src-line"></p>
       <div class="chips" id="explain-chips"></div>
+
+      <div id="explain-question" class="exam-q" hidden></div>
 
       <div class="voice-stage">
         <p id="explain-caption" class="caption"></p>
+        <div id="explain-marks" class="marks-card" hidden></div>
         <button id="explain-replay" class="link" type="button">&#128266; Hear it again</button>
         <button id="explain-mic" class="mic-hero" type="button" aria-label="Tap to speak">&#127897;</button>
         <p class="status" id="explain-status">Tap the mic to answer</p>
