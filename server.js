@@ -1162,13 +1162,14 @@ async function handleApi(req, res, url) {
           'State the definition precisely, then give one everyday example, then repeat the key science words once. Three or four short sentences in all. ' +
           'Do not ask a question at the end. ' +
           'Reply ONLY with JSON: {"text":"..."}';
-        const result = await claudeJson(system, `Concept: ${concept.name}. Reference: ${concept.definition}`);
+        // Indian scripts take many tokens, so allow room for four sentences.
+        const result = await claudeJson(system, `Concept: ${concept.name}. Reference: ${concept.definition}`, 1500);
         if (result.text) {
           say = result.text;
           lang = language;
         }
       } catch (err) {
-        console.error(err.message);
+        console.error('Teaching text failed:', err.message);
       }
     }
     return sendJson(res, 200, { say, lang, learned, question, book: typeof concept.chapter === 'number' ? `NCERT Class 8 Science · Chapter ${concept.chapter}: ${concept.chapterTitle}` : sourceFor(concept), source: lang === 'English' ? 'demo' : 'claude' });
