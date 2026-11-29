@@ -512,7 +512,7 @@ async function sarvamTranscribe(audio, contentType, languageCode) {
 const SARVAM_TTS_MODEL = process.env.SARVAM_TTS_MODEL || 'bulbul:v3';
 const SARVAM_SPEAKER = process.env.SARVAM_SPEAKER || 'priya';
 
-async function sarvamSpeak(text, languageCode) {
+async function sarvamSpeak(text, languageCode, speaker) {
   const res = await fetch('https://api.sarvam.ai/text-to-speech', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'api-subscription-key': SARVAM_KEY },
@@ -520,7 +520,7 @@ async function sarvamSpeak(text, languageCode) {
       text,
       language_code: languageCode,
       model: SARVAM_TTS_MODEL,
-      speaker: SARVAM_SPEAKER,
+      speaker: speaker || SARVAM_SPEAKER,
       output_audio_codec: 'mp3',
     }),
   });
@@ -1190,7 +1190,9 @@ async function handleApi(req, res, url) {
     const text = String(body.text || '').trim().slice(0, 700);
     if (!text) return sendJson(res, 400, { error: 'Nothing to say' });
     try {
-      const audio = await sarvamSpeak(text, LANG_CODES[body.language] || 'en-IN');
+      // An optional voice name lets a second voice be used, for example for a narrator. Anything else falls back to the default.
+      const speaker = /^[a-z]{2,20}$/.test(String(body.speaker || '')) ? body.speaker : '';
+      const audio = await sarvamSpeak(text, LANG_CODES[body.language] || 'en-IN', speaker);
       res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' });
       return res.end(audio);
     } catch (err) {
