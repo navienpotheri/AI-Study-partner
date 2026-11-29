@@ -7,6 +7,7 @@ These students learn in a regional language and are examined in English. Study P
 Built for the Scaler × Wispr Flow hackathon "India Runs on Voice", Round 2 (Education track).
 
 - **Live app:** https://ai-study-partner-ndrw.onrender.com (free hosting; the first load can take up to a minute while the server wakes)
+- **Demo video (2 min 50 s):** https://youtu.be/4t2UliiwlZM
 - **Pitch deck:** [deck/Study-Partner-deck.pdf](deck/Study-Partner-deck.pdf). A copy with the demo video embedded on slide 5, which plays in Adobe Acrobat, is at [deck/Study-Partner-deck-with-video.pdf](deck/Study-Partner-deck-with-video.pdf).
 
 ## Run it with one command
