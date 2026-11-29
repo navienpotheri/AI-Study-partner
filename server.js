@@ -591,10 +591,22 @@ async function claudeFindConcept(text, concepts, language) {
   const list = concepts.map((c) => `${c.id} | ${c.name}`).join('\n');
   const system =
     `A Class 8 student asked a question aloud, in ${language}, in English, or in a mix; speech-to-text may have misheard words. ` +
-    'From the list of concepts in their science book, pick the ONE concept that best answers the question. ' +
-    'If no concept in the list fits, use null. Reply ONLY with JSON: {"id":"..."} or {"id":null}.';
-  const result = await claudeJson(system, `Concepts (id | name):\n${list}\n\nThe student asked: """${text}"""`, 100);
-  return concepts.find((c) => c.id === result.id) || null;
+    'First work out, in English, what science idea the question is about. Then, from the list of concepts in their science book, ' +
+    'pick the ONE concept that best answers it. A question about everyday science almost always matches a concept: choose the closest one. ' +
+    'Use null only when the question has nothing to do with school science. ' +
+    'Reply ONLY with JSON: {"meaning":"the question in a few English words","id":"..."} or {"meaning":"...","id":null}.';
+  const user = `Concepts (id | name):\n${list}\n\nThe student asked: """${text}"""`;
+  // The small model sometimes answers "none" to a question it matches a moment later, so ask a second time before giving up.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const result = await claudeJson(system, user, 200);
+      const concept = concepts.find((c) => c.id === result.id);
+      if (concept) return concept;
+    } catch (err) {
+      if (attempt === 2) throw err;
+    }
+  }
+  return null;
 }
 
 // ---------- exam setup (by voice or text) ----------
