@@ -7,7 +7,7 @@ These students learn in a regional language and are examined in English. Study P
 Built for the Scaler × Wispr Flow hackathon "India Runs on Voice", Round 2 (Education track).
 
 - **Live app:** https://ai-study-partner-ndrw.onrender.com (free hosting; the first load can take up to a minute while the server wakes)
-- **Pitch deck:** `deck/Study-Partner-deck.pdf`
+- **Pitch deck:** [deck/Study-Partner-deck.pdf](deck/Study-Partner-deck.pdf). A copy with the demo video embedded on slide 5, which plays in Adobe Acrobat, is at [deck/Study-Partner-deck-with-video.pdf](deck/Study-Partner-deck-with-video.pdf).
 
 ## Run it with one command
 
@@ -69,7 +69,7 @@ Other settings: `CLAUDE_MODEL` (default `claude-haiku-5-5`), `SARVAM_MODEL` (def
 - `public/`: the web app in plain HTML, CSS and JavaScript, with no build step.
 - `data/`: the syllabus, and regional words for key terms (`aliases.json`).
 - `Dockerfile` and `docker-compose.yml`: the one-command setup.
-- `deck/`: the pitch deck and the demo video script.
+- `deck/`: the pitch deck, as a PDF.
 
 How review works: a concept answered well comes back after twice as long; a hesitant answer keeps its interval; a failed one comes back the next day.
 
