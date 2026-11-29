@@ -1105,6 +1105,7 @@ async function showLearnFirst(conceptId) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Could not load');
     if (ex.conceptId !== conceptId) return; // the student moved to another concept
+    if (!$('screen-explain').classList.contains('active')) return; // the student left the lesson; do not start speaking on another screen
     ex.question = data.question;
     if (data.say) appSay(data.say, data.lang, askQuestion, { teaching: true });
     else askQuestion();
