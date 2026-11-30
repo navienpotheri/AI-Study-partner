@@ -87,3 +87,7 @@ Privacy: only a hashed email address is stored. Audio is sent for transcription 
 ## Hosting
 
 The live link runs the `Dockerfile` on Render's free plan, with a free Neon Postgres database. Set the keys above as environment variables on the host, and set a spending limit on the Anthropic and Sarvam accounts before sharing the link.
+
+## Licence
+
+The code is released under the [MIT licence](LICENSE). The syllabus follows the NCERT Class 8 Science textbook, which belongs to NCERT; the definitions here are short paraphrases.
