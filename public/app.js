@@ -724,15 +724,29 @@ async function setupAuth() {
     show('home');
     return;
   }
-  $('auth').innerHTML = '<button id="signin-go" class="link">Sign in with email</button>';
+  $('auth').innerHTML = '<button id="signin-go" class="link">Sign in</button>';
   $('signin-go').addEventListener('click', () => show('signin'));
   show('signin');
+  // When the server sends no email, say so: a name and email sign the student in at once.
+  try {
+    const res = await nativeFetch('/api/config');
+    const config = res.ok ? await res.json() : {};
+    if (config.directSignIn) {
+      directSignIn = true;
+      $('signin-intro').textContent = 'Enter any first name and email address. You are signed in straight away. No password, and no email to check.';
+      $('signin-submit').textContent = 'Sign in';
+    }
+  } catch (err) {
+    // The page keeps its default wording.
+  }
 }
+
+let directSignIn = false;
 
 async function requestSignIn(event) {
   event.preventDefault();
   const note = $('signin-note');
-  note.textContent = 'Sending…';
+  note.textContent = directSignIn ? 'Signing in…' : 'Sending…';
   try {
     const res = await nativeFetch('/api/auth/request', {
       method: 'POST',

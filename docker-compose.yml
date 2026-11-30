@@ -9,6 +9,7 @@ services:
       - CLAUDE_MODEL=${CLAUDE_MODEL:-claude-haiku-5-5}
       - SARVAM_API_KEY=${SARVAM_API_KEY:-}
       - SARVAM_MODEL=${SARVAM_MODEL:-saaras:v4}
+      - SARVAM_SPEAKER=${SARVAM_SPEAKER:-priya}
       - RESEND_API_KEY=${RESEND_API_KEY:-}
       - DEMO_SIGNIN=${DEMO_SIGNIN:-}
       - SESSION_SECRET=${SESSION_SECRET:-}

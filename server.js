@@ -1055,7 +1055,8 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/config') {
-    return sendJson(res, 200, { signInReady: true, emailReady: Boolean(RESEND_API_KEY) });
+    // directSignIn: no email is sent; a name and email sign the student in at once.
+    return sendJson(res, 200, { signInReady: true, emailReady: Boolean(RESEND_API_KEY), directSignIn: DEMO_SIGNIN });
   }
 
   if (req.method === 'GET' && url.pathname === '/api/me') {

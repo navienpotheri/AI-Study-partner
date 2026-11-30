@@ -1,4 +1,4 @@
-﻿# Study Partner
+# Study Partner
 
 An AI voice study partner for students in Indian government schools.
 
@@ -24,7 +24,7 @@ The app starts and shows its main screen with **no secret keys**. With no keys i
 
 ## For judges: signing in
 
-Enter any first name and email address on the sign-in page and tap **Send me a link**. You are signed in straight away, with no email to check. This is how the app behaves whenever no email key is set, and on the live link.
+Enter any first name and email address on the sign-in page and tap **Sign in**. You are signed in straight away, with no password and no email to check. This is how the app behaves whenever no email key is set, and on the live link.
 
 ## What it does
 
