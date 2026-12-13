@@ -385,7 +385,7 @@ async function submitAnswer(prefix, text) {
 // The app then says the marks, what was missing, and the model answer. The screen shows only the question and the score.
 // An answer below full marks gets one more attempt; then the session moves to the next item in today's plan.
 // Lines the app says after an answer. They are fixed, so they are voiced ahead and play with no wait.
-const CHECKING_LINE = 'Okay, let me check.';
+const CHECKING_LINE = 'Okay. Let me check that against the exam answer.';
 const TRY_AGAIN_LINE = 'Now answer once more.';
 const FULL_MARKS_LINE = 'Every point is correct. Well done.';
 const marksLine = (marks, max) => `${marks} out of ${max}.`;
@@ -395,7 +395,7 @@ const modelAnswerLine = (answer) => `The model answer is: ${answer}`;
 function sayChecking() {
   state.explain.ack = new Promise((resolve) => {
     speak(CHECKING_LINE, 'English', resolve);
-    setTimeout(resolve, 2200);
+    setTimeout(resolve, 4500);
   });
 }
 
