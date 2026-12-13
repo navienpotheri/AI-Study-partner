@@ -517,3 +517,19 @@ header.top { position: relative; }
 
 /* Home: what the student said is not written out */
 #screen-home #home-heard { display: none; }
+
+/* My notes: photo, spoken explanation, one spoken question */
+.practice .cards .tint-notes { grid-column: 1 / -1; min-height: 76px; flex-direction: row; gap: 12px; padding-top: 14px; background: #e8f0fe; }
+@media (prefers-color-scheme: dark) { .practice .cards .tint-notes { background: #1c2a44; } }
+#screen-notes.active { display: flex; flex-direction: column; min-height: calc(100vh - 160px); }
+#screen-notes .voice-stage { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 8px 4px; }
+#screen-notes .caption { margin: 0; max-width: 30ch; font-size: 20px; line-height: 1.4; color: var(--ink); }
+#screen-notes .status { margin: 0; font-size: 17px; font-weight: 600; color: var(--ink); min-height: 1.4em; }
+#screen-notes .heard { display: none; }
+#screen-notes .mic-hero[hidden], #screen-notes .notes-score[hidden] { display: none; }
+#screen-notes .mic-hero { width: 150px; height: 150px; font-size: 64px; }
+.notes-score { margin: 0; font-size: 56px; font-weight: 800; line-height: 1; color: var(--ink); }
+.notes-score small { font-size: 26px; font-weight: 600; color: var(--muted); }
+.photo-btn { display: inline-flex; align-items: center; gap: 10px; min-height: 56px; padding: 12px 26px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 18px; font-weight: 700; cursor: pointer; }
+.photo-btn.busy { opacity: 0.55; pointer-events: none; }
+#screen-notes .mic-hero:not([hidden]) ~ .status { margin-top: 4px; }

@@ -459,6 +459,63 @@ async function claudeStream(system, user, maxTokens, onText) {
   return text;
 }
 
+// My notes: the student photographs a page of handwritten notes or the textbook.
+// Claude reads the photo, explains it aloud in the home language, and asks one exam question about it.
+const notesByStudent = new Map();
+const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
+
+async function claudeReadNotes(photo, mediaType, language) {
+  const system =
+    'You are a warm teacher helping a Class 8 student in an Indian government school study from a photo of their own notes or a textbook page. ' +
+    'Read the photo carefully, including handwriting. ' +
+    `"say" is a spoken explanation of what the page teaches, in clear natural spoken ${language}, in ${language} script: three or four short sentences, the way a good teacher explains aloud. Keep science words in English letters. No symbols, no lists. ` +
+    '"question" is one short exam question in English about the main idea on the page. ' +
+    '"points" are two or three short English marking points for that question, taken from the page. ' +
+    '"title" is a two to four word English title for the page. "text" is the important text on the page, in English, under 80 words. ' +
+    'If the photo has no readable study material, set "title" to "" and use "say" to ask kindly, in the same language, for a clearer photo of the notes. ' +
+    'Reply ONLY with JSON: {"title":"...","say":"...","question":"...","points":["..."],"text":"..."}';
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': API_KEY, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({
+      model: MODEL,
+      max_tokens: 1500,
+      system,
+      messages: [{ role: 'user', content: [
+        { type: 'image', source: { type: 'base64', media_type: mediaType, data: photo.toString('base64') } },
+        { type: 'text', text: 'This is the photo of my notes.' },
+      ] }],
+    }),
+  });
+  if (!res.ok) throw new Error(`Claude request failed with status ${res.status}`);
+  const data = await res.json();
+  const written = (data.content || []).map((b) => b.text || '').join('');
+  const out = JSON.parse(written.slice(written.indexOf('{'), written.lastIndexOf('}') + 1));
+  return {
+    title: String(out.title || '').slice(0, 60),
+    say: String(out.say || '').slice(0, 900),
+    question: String(out.question || '').slice(0, 200),
+    points: (Array.isArray(out.points) ? out.points : []).slice(0, 3).map((p) => String(p).slice(0, 160)),
+    text: String(out.text || '').slice(0, 700),
+  };
+}
+
+async function claudeGradeNotes(note, answer, language) {
+  const system =
+    'You are a kind teacher marking a spoken answer from a Class 8 student about their own notes. ' +
+    `The student may answer in ${language}, English or a mix; speech-to-text may have misheard words. Mark the meaning only. ` +
+    `One mark for each marking point stated correctly, out of ${note.points.length}. ` +
+    `"feedback" is ONE short sentence in clear spoken ${language}, in ${language} script, spoken to the student as "you": what was right and what is missing. Keep science words in English letters. No symbols. ` +
+    `Reply ONLY with JSON, marks first: {"marks":0-${note.points.length},"feedback":"..."}`;
+  const user = `Question: ${note.question}\nMarking points: ${note.points.join('; ')}\nWhat the notes say: ${note.text}\nStudent's answer: """${answer}"""`;
+  const out = await claudeJson(system, user, 800);
+  return {
+    marks: Math.max(0, Math.min(note.points.length, Math.round(Number(out.marks) || 0))),
+    maxMarks: note.points.length,
+    feedback: String(out.feedback || '').slice(0, 400),
+  };
+}
+
 // Feedback sentences still being written, kept for a minute so the app can collect them after the marks.
 const pendingFeedback = new Map();
 
@@ -680,7 +737,7 @@ function warmLessons(concepts, language, voiced = 1) {
 }
 
 // The home mic: a short spoken conversation that also decides where the student goes next.
-const TALK_ACTIONS = ['lesson', 'rapid', 'recall', 'exam', 'setup', 'ask', 'none'];
+const TALK_ACTIONS = ['lesson', 'rapid', 'recall', 'exam', 'setup', 'ask', 'notes', 'none'];
 async function claudeTalk(text, language, name, plan, history) {
   const exam = plan.hasExam ? plan.exams[0] : null;
   const today = plan.today.filter((t) => t.kind === 'learn').slice(0, 3).map((t) => t.name).join(', ');
@@ -693,7 +750,7 @@ async function claudeTalk(text, language, name, plan, history) {
     'One or two short sentences. No lists, no symbols, no emoji. Respond to what the student actually said: their day, their mood, their worry about the exam, a joke, a greeting. Then, when it fits, suggest one next step. ' +
     'Do not lecture. Do not ask for personal details. If the student sounds very upset or unsafe, be kind and suggest they talk to a parent or a teacher. ' +
     `${context} ` +
-    'Choose "go": "lesson" to start today\'s lesson, "rapid" for a quick spoken test, "recall" to practise saying definitions from memory, "exam" to show their progress, ' +
+    'Choose "go": "lesson" to start today\'s lesson, "rapid" for a quick spoken test, "recall" to practise saying definitions from memory, "exam" to show their progress, "notes" when they want to study from a photo of their own notes or a page of their book, ' +
     '"setup" to set up or change an exam, "ask" when they ask about a science idea (put the idea in English in "topic"), or "none" to keep talking. ' +
     'When "go" is not "none", say only one short line that you are opening it: do not teach, do not answer the science question, and do not ask a question, because the next screen does that. ' +
     'Use "none" unless the student asked for it or clearly agreed to it. If no exam is set up and they want to study, use "setup" and ask them to say their class, subject, exam date and chapters. ' +
@@ -1422,6 +1479,41 @@ async function handleApi(req, res, url) {
       return res.end(audio);
     } catch (err) {
       return sendJson(res, 502, { error: 'Voice service unavailable.', detail: String(err.message || '').slice(0, 220) });
+    }
+  }
+
+  // My notes: a photo of the student's notes, read and explained aloud.
+  if (req.method === 'POST' && url.pathname === '/api/notes') {
+    if (!API_KEY) return sendJson(res, 503, { error: 'Reading notes needs Claude to be connected.' });
+    const type = String(req.headers['content-type'] || '').split(';')[0].trim();
+    if (!/^image\/(jpeg|png|webp)$/.test(type)) return sendJson(res, 400, { error: 'Send a photo.' });
+    const photo = await readRawBody(req, MAX_PHOTO_BYTES);
+    if (!photo.length) return sendJson(res, 400, { error: 'No photo received' });
+    const requested = url.searchParams.get('language');
+    const language = LANGUAGES.includes(requested) ? requested : 'Hindi';
+    try {
+      const note = await claudeReadNotes(photo, type, language);
+      const usable = Boolean(note.title && note.question && note.points.length);
+      if (usable) notesByStudent.set(studentId, note); // kept in memory only; the photo itself is not stored
+      if (notesByStudent.size > 300) notesByStudent.delete(notesByStudent.keys().next().value);
+      return sendJson(res, 200, { title: note.title, say: note.say, question: usable ? note.question : '', marks: note.points.length, lang: language });
+    } catch (err) {
+      console.error('Notes failed:', err.message);
+      return sendJson(res, 502, { error: 'I could not read that photo. Try again.' });
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/notes-answer') {
+    const body = await readJsonBody(req);
+    const note = notesByStudent.get(studentId);
+    if (!note || !API_KEY) return sendJson(res, 404, { error: 'Take a photo of your notes first.' });
+    const language = LANGUAGES.includes(body.language) ? body.language : 'Hindi';
+    try {
+      const result = await claudeGradeNotes(note, String(body.answer || '').slice(0, 2000), language);
+      return sendJson(res, 200, { ...result, lang: language, answer: note.points.join('. ') });
+    } catch (err) {
+      console.error('Notes marking failed:', err.message);
+      return sendJson(res, 502, { error: 'I could not mark that. Say it again.' });
     }
   }
 

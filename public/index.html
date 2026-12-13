@@ -42,6 +42,25 @@
       <button id="home-next" class="next-step" data-go="today">Start today's lesson &rarr;</button>
     </section>
 
+    <!-- My notes: a photo of the student's own notes, explained aloud, then one spoken question -->
+    <section id="screen-notes" class="screen">
+      <div class="ex-top">
+        <button class="back" data-go="dashboard">&larr; Back</button>
+        <span class="concept-tag" id="notes-title"></span>
+      </div>
+      <div class="voice-stage">
+        <p id="notes-question" class="caption">Take a photo of your notes or a page of your book. I will explain it and ask you about it.</p>
+        <p id="notes-score" class="notes-score" hidden></p>
+        <label class="photo-btn" id="notes-photo-label">
+          <span aria-hidden="true">&#128247;</span> <span id="notes-photo-text">Take a photo</span>
+          <input id="notes-photo" type="file" accept="image/*" capture="environment" hidden>
+        </label>
+        <button id="notes-mic" class="mic-hero" type="button" aria-label="Tap to answer" hidden>&#127897;</button>
+        <p class="status" id="notes-status"></p>
+        <p class="heard" id="notes-heard"></p>
+      </div>
+    </section>
+
     <!-- Ask anything: the student names any concept by voice and hears it explained -->
     <section id="screen-ask" class="screen">
       <div class="ex-top">
@@ -118,6 +137,7 @@
         <div class="cards">
           <button class="card-btn tint-recall" data-go="recall"><span class="voice-tag"><span aria-hidden="true">&#127897;</span> Spoken</span><span class="ico" aria-hidden="true">&#129504;</span><span class="name">Recall</span></button>
           <button class="card-btn tint-rapid" data-go="rapid"><span class="voice-tag"><span aria-hidden="true">&#127897;</span> Spoken</span><span class="ico" aria-hidden="true">&#9889;</span><span class="name">Rapid-fire test</span></button>
+          <button class="card-btn tint-notes" data-go="notes"><span class="voice-tag"><span aria-hidden="true">&#127897;</span> Spoken</span><span class="ico" aria-hidden="true">&#128247;</span><span class="name">My notes</span></button>
         </div>
       </div>
       <p id="chapter-title" class="muted"></p>

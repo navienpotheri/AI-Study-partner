@@ -22,6 +22,7 @@ const state = {
   ask: { conceptId: null, failures: 0 },
   home: { conceptId: null, failures: 0, history: [], settingUp: false },
   rapid: { conceptId: null, failures: 0, queue: [], index: 0, scores: [] },
+  notes: { conceptId: null, failures: 0, ready: false },
 };
 
 const $ = (id) => document.getElementById(id);
@@ -347,6 +348,7 @@ async function submitAnswer(prefix, text) {
   if (prefix === 'ask') return submitAsk(text);
   if (prefix === 'home') return routeHome(text);
   if (prefix === 'rapid') return submitRapid(text);
+  if (prefix === 'notes') return submitNotes(text);
   if (prefix === 'explain') {
     addLog('me', text);
     hideTeaching();
@@ -1480,9 +1482,107 @@ document.addEventListener('change', (event) => {
   attachPushToTalk('recall');
   attachPushToTalk('ask');
   attachPushToTalk('home');
+  attachPushToTalk('notes');
+  $('notes-photo').addEventListener('change', (event) => {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = '';
+    if (file) readNotesPhoto(file);
+  });
 })();
 
 // ---------- Ask anything: say a concept, hear it explained ----------
+
+// ---------- My notes: photo, spoken explanation, one spoken question ----------
+
+// Phone photos are large; a smaller copy is enough to read and is sent much faster.
+function shrinkPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const scale = Math.min(1, 1500 / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Could not read the photo'))), 'image/jpeg', 0.82);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not open the photo')); };
+    img.src = url;
+  });
+}
+
+async function readNotesPhoto(file) {
+  const status = $('notes-status');
+  const notes = state.notes;
+  notes.ready = false;
+  $('notes-mic').hidden = true;
+  $('notes-score').hidden = true;
+  $('notes-heard').textContent = '';
+  $('notes-title').textContent = '';
+  $('notes-question').textContent = '';
+  status.textContent = 'Reading your notes…';
+  $('notes-photo-label').classList.add('busy');
+  speak('Okay. Let me read your notes.', 'English');
+  try {
+    const photo = await shrinkPhoto(file);
+    const res = await fetch(`/api/notes?language=${encodeURIComponent(state.language)}`, {
+      method: 'POST',
+      headers: { 'content-type': 'image/jpeg' },
+      body: photo,
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Could not read the photo');
+    $('notes-photo-label').classList.remove('busy');
+    $('notes-photo-text').textContent = 'Take another photo';
+    if (!$('screen-notes').classList.contains('active')) return;
+    $('notes-title').textContent = data.title || '';
+    status.textContent = 'Listen…';
+    if (!data.question) {
+      speak(data.say, data.lang, () => { status.textContent = 'Take a clearer photo of your notes.'; });
+      return;
+    }
+    prepareSpeech(`Now tell me. ${data.question}`, 'English');
+    speak(data.say, data.lang, () => {
+      if (!$('screen-notes').classList.contains('active')) return;
+      $('notes-question').textContent = data.question;
+      $('notes-mic').hidden = false;
+      notes.ready = true;
+      speak(`Now tell me. ${data.question}`, 'English', () => { status.textContent = 'Your turn. Tap the mic.'; });
+    });
+  } catch (err) {
+    $('notes-photo-label').classList.remove('busy');
+    status.textContent = `${err.message}. Try again.`;
+  }
+}
+
+async function submitNotes(text) {
+  const status = $('notes-status');
+  if (!state.notes.ready) return;
+  $('notes-heard').textContent = '';
+  status.textContent = 'Checking your answer…';
+  try {
+    const res = await fetch('/api/notes-answer', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ answer: text, language: state.language }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Request failed');
+    $('notes-score').innerHTML = `${data.marks}<small>/${data.maxMarks}</small>`;
+    $('notes-score').hidden = false;
+    status.textContent = 'Listen to your marks…';
+    const full = data.marks >= data.maxMarks;
+    speakParts([
+      { text: `${data.marks} out of ${data.maxMarks}.`, language: 'English' },
+      { text: data.feedback, language: data.lang },
+      { text: full ? 'Well done. Take another photo when you are ready.' : 'Tap the mic to try once more.', language: 'English' },
+    ], () => { status.textContent = full ? 'Take another photo, or go back.' : 'Tap the mic and try once more.'; });
+  } catch (err) {
+    status.textContent = `${err.message}`;
+  }
+}
 
 // The home mic. A clear request ("start my lesson", "test me") is acted on at once.
 // Exam details go straight to setup. Everything else is a conversation: the app answers aloud,
@@ -1538,6 +1638,7 @@ function goFromHome(go, topic, text) {
   if (go === 'rapid') return show('rapid');
   if (go === 'recall') return show('recall');
   if (go === 'exam') return show('dashboard');
+  if (go === 'notes') return show('notes');
   if (go === 'setup') {
     // The app has just asked for the exam details; the next thing said is taken as those details.
     state.home.settingUp = true;
@@ -1576,6 +1677,7 @@ async function routeHome(text) {
     if (has('test me', 'rapid fire', 'rapid-fire', 'quiz me')) return show('rapid');
     if (has('start my lesson', 'start the lesson', 'start today', 'start lesson', "today's lesson", 'todays lesson', 'next lesson', 'பாடம் தொடங்', 'पाठ शुरू')) return show('today');
     if (has('my progress', 'days left')) return show('dashboard');
+    if (has('my notes', 'photo', 'picture of')) return show('notes');
   }
   if (state.mode !== 'claude') return goFromHome('ask', '', text);
 
