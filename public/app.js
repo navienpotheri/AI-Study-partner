@@ -416,14 +416,13 @@ function renderExplain(result) {
   const maybe = (result.didYouMean || []).map((m) => `Did you mean ${m.term}?`).join(' ');
 
   // On screen: the score only. Everything else is spoken, and kept under "Show conversation".
-  $('explain-caption').textContent = finished ? '' : result.modelAnswer;
-  ex.teachingOnScreen = !finished;
+  $('explain-caption').textContent = ''; // only the marks are shown; the model answer and the feedback are spoken
+  ex.teachingOnScreen = false;
   $('explain-score').innerHTML = `${result.marks}<small>/${result.maxMarks}</small>`;
   $('explain-score').hidden = false;
   ex.scoreOnScreen = true;
   const verdict = full ? 'That is exam-ready.' : result.marks > 0 ? 'Nearly there.' : 'Not yet.';
-  $('explain-feedback').textContent = `${verdict} ${result.feedback || ''}`.trim();
-  $('explain-feedback').hidden = false;
+  $('explain-feedback').hidden = true;
   // The marks arrive first. The feedback sentence follows, and is voiced as soon as it lands.
   const shownFor = ex.conceptId;
   const feedback = (result.feedbackKey
@@ -432,7 +431,7 @@ function renderExplain(result) {
   ).then((line) => {
     const said = `${line} ${maybe}`.trim();
     if (said && !full) prepareSpeech(said, home);
-    if (ex.conceptId === shownFor && ex.scoreOnScreen) $('explain-feedback').textContent = `${verdict} ${line}`.trim();
+    
     addLog('app', `${result.marks} out of ${result.maxMarks} marks. ${line}`);
     return said;
   });
@@ -469,7 +468,7 @@ function renderExplain(result) {
       renderChips('explain');
       return;
     }
-    $('explain-status').textContent = finished ? "That completes today's lesson. Well done." : 'Read the answer once more. Tap the mic when you are ready to try again.';
+    $('explain-status').textContent = finished ? "That completes today's lesson. Well done." : 'Tap the mic and answer once more.';
   });
 }
 
