@@ -545,7 +545,8 @@ function cachedSpeech(text, languageCode, speaker) {
     speechCache.set(key, hit); // most recently used last
     return hit;
   }
-  const made = sarvamSpeak(text, languageCode, speaker);
+  const made = sarvamSpeak(text, languageCode, speaker)
+    .catch(() => new Promise((resolve) => setTimeout(resolve, 300)).then(() => sarvamSpeak(text, languageCode, speaker)));
   speechCache.set(key, made);
   made.catch(() => speechCache.delete(key));
   if (speechCache.size > SPEECH_CACHE_MAX) speechCache.delete(speechCache.keys().next().value);
@@ -634,6 +635,7 @@ async function claudeTalk(text, language, name, plan, history) {
     `${context} ` +
     'Choose "go": "lesson" to start today\'s lesson, "rapid" for a quick spoken test, "recall" to practise saying definitions from memory, "exam" to show their progress, ' +
     '"setup" to set up or change an exam, "ask" when they ask about a science idea (put the idea in English in "topic"), or "none" to keep talking. ' +
+    'When "go" is not "none", say only one short line that you are opening it: do not teach, do not answer the science question, and do not ask a question, because the next screen does that. ' +
     'Use "none" unless the student asked for it or clearly agreed to it. If no exam is set up and they want to study, use "setup" and ask them to say their class, subject, exam date and chapters. ' +
     'Reply ONLY with JSON: {"say":"...","go":"...","topic":""}';
   const past = history.map((h) => `${h.who === 'me' ? 'Student' : 'You'}: ${h.text}`).join('\n');
