@@ -171,14 +171,14 @@ async function speak(text, language = 'English', onDone = () => {}) {
     clips.forEach((c) => c.catch(() => {}));
     for (let i = 0; i < sentences.length; i += 1) {
       try {
-        const blob = await clips[i];
+        // One voice only. A sentence that fails is asked for once more; the phone's own voice is never used here.
+        const blob = await clips[i].catch(() => fetchSpeech(sentences[i], language));
         if (turn !== speakTurn) return; // something newer started, or the student tapped the mic
         await playClip(blob);
         if (turn !== speakTurn) return;
       } catch (err) {
         if (turn !== speakTurn) return;
-        // The phone's voice finishes whatever has not been said.
-        return speakWithPhone(sentences.slice(i).join(' '), language, onDone);
+        // Still no voice for this sentence: it stays on screen as text, and the next one is spoken.
       }
     }
     return onDone();

@@ -1174,7 +1174,7 @@ async function handleApi(req, res, url) {
       mode: API_KEY ? 'claude' : 'demo',
       model: API_KEY ? MODEL : null,
       stt: sarvamReady() ? 'sarvam' : 'browser',
-      tts: sarvamReady() ? 'sarvam' : 'browser',
+      tts: SARVAM_KEY ? 'sarvam' : 'browser', // with Sarvam set up, the phone's own voice is never used
       voiceNote: SARVAM_KEY && !sarvamReady() ? 'Sarvam has no credits; using the phone voice' : '',
       storage: store.kind,
       storageNote: store.note,
