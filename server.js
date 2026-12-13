@@ -533,10 +533,42 @@ async function sarvamSpeak(text, languageCode, speaker) {
   return Buffer.from((data.audios || []).join(''), 'base64');
 }
 
+// Speech already made is kept in memory, so the same sentence is never voiced twice.
+// A request in progress is shared too: a lesson prepared ahead and the lesson itself use one call.
+const speechCache = new Map();
+const SPEECH_CACHE_MAX = 150;
+function cachedSpeech(text, languageCode, speaker) {
+  const key = `${languageCode}|${speaker || ''}|${text}`;
+  if (speechCache.has(key)) {
+    const hit = speechCache.get(key);
+    speechCache.delete(key);
+    speechCache.set(key, hit); // most recently used last
+    return hit;
+  }
+  const made = sarvamSpeak(text, languageCode, speaker);
+  speechCache.set(key, made);
+  made.catch(() => speechCache.delete(key));
+  if (speechCache.size > SPEECH_CACHE_MAX) speechCache.delete(speechCache.keys().next().value);
+  return made;
+}
+
+// Teaching text is the same for every student, so it is written once per concept and language.
+const teachCache = new Map();
+
 // ---------- teaching text, and finding a concept from a question ----------
 
 // What the app says to teach a concept: in the home language with Claude, the textbook definition without.
-async function teachText(concept, language) {
+function teachText(concept, language) {
+  const key = `${concept.id}|${language}`;
+  if (teachCache.has(key)) return teachCache.get(key);
+  const made = writeTeachText(concept, language);
+  teachCache.set(key, made);
+  // A fallback to the English definition is not kept: the next request tries Claude again.
+  made.then((t) => { if (API_KEY && t.lang === 'English') teachCache.delete(key); }, () => teachCache.delete(key));
+  return made;
+}
+
+async function writeTeachText(concept, language) {
   if (API_KEY) {
     try {
       const system =
@@ -1205,7 +1237,7 @@ async function handleApi(req, res, url) {
     try {
       // An optional voice name lets a second voice be used, for example for a narrator. Anything else falls back to the default.
       const speaker = /^[a-z]{2,20}$/.test(String(body.speaker || '')) ? body.speaker : '';
-      const audio = await sarvamSpeak(text, LANG_CODES[body.language] || 'en-IN', speaker);
+      const audio = await cachedSpeech(text, LANG_CODES[body.language] || 'en-IN', speaker);
       res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' });
       return res.end(audio);
     } catch (err) {

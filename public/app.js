@@ -93,29 +93,85 @@ function stopSpeaking() {
   if ('speechSynthesis' in window) window.speechSynthesis.cancel();
 }
 
+// Splits what the app says into sentences, so the first one can start playing while the rest are still being voiced.
+// A full stop inside a number (9.8) does not end a sentence, and a very short piece joins the one after it.
+function splitSentences(text) {
+  const pieces = String(text).split(/([.!?।]+["')\]]*\s+)/);
+  const out = [];
+  let current = '';
+  for (let i = 0; i < pieces.length; i += 2) {
+    current += pieces[i] + (pieces[i + 1] || '');
+    if (current.trim().length >= 30 || i + 2 >= pieces.length) {
+      if (current.trim()) out.push(current.trim());
+      current = '';
+    }
+  }
+  if (out.length > 1 && out[out.length - 1].length < 30) out.splice(-2, 2, `${out[out.length - 2]} ${out[out.length - 1]}`);
+  return out.length ? out : [String(text)];
+}
+
+// Voiced sentences are kept for a while, so a lesson prepared ahead plays at once and "Hear it again" does not wait.
+const speechClips = new Map();
+const SPEECH_WAIT_MS = 8000; // a stalled voice service gives way to the phone's voice
+function fetchSpeech(text, language) {
+  const key = `${language}|${text}`;
+  if (speechClips.has(key)) return speechClips.get(key);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SPEECH_WAIT_MS);
+  const clip = nativeFetch('/api/speak', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text, language }),
+    signal: controller.signal,
+  }).then((res) => {
+    if (!res.ok) throw new Error('voice failed');
+    return res.blob();
+  }).finally(() => clearTimeout(timer));
+  speechClips.set(key, clip);
+  clip.catch(() => speechClips.delete(key));
+  if (speechClips.size > 60) speechClips.delete(speechClips.keys().next().value);
+  return clip;
+}
+
+// Starts voicing every sentence of a text now, without playing it.
+function prepareSpeech(text, language) {
+  if (state.tts !== 'sarvam' || !text) return;
+  splitSentences(text).forEach((s) => fetchSpeech(s, language).catch(() => {}));
+}
+
+function playClip(blob) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const end = (fn) => () => { URL.revokeObjectURL(url); fn(); };
+    player.onended = end(resolve);
+    player.onerror = end(() => reject(new Error('playback failed')));
+    player.src = url;
+    player.play().catch(end(() => reject(new Error('playback blocked'))));
+  });
+}
+
 async function speak(text, language = 'English', onDone = () => {}) {
   if (!text) return onDone();
   stopSpeaking();
   const turn = speakTurn;
   if (state.tts === 'sarvam') {
-    try {
-      const res = await nativeFetch('/api/speak', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ text, language }),
-      });
-      if (!res.ok) throw new Error('voice failed');
-      const url = URL.createObjectURL(await res.blob());
-      if (turn !== speakTurn) return; // something newer started, or the student tapped the mic
-      player.src = url;
-      player.onended = () => { URL.revokeObjectURL(url); onDone(); };
-      player.onerror = () => { URL.revokeObjectURL(url); onDone(); };
-      await player.play();
-      return;
-    } catch (err) {
-      if (turn !== speakTurn) return;
-      // Fall through to the phone's voice.
+    const sentences = splitSentences(text);
+    // Every sentence is requested at once; they play in order, so only the first one is waited for.
+    const clips = sentences.map((s) => fetchSpeech(s, language));
+    clips.forEach((c) => c.catch(() => {}));
+    for (let i = 0; i < sentences.length; i += 1) {
+      try {
+        const blob = await clips[i];
+        if (turn !== speakTurn) return; // something newer started, or the student tapped the mic
+        await playClip(blob);
+        if (turn !== speakTurn) return;
+      } catch (err) {
+        if (turn !== speakTurn) return;
+        // The phone's voice finishes whatever has not been said.
+        return speakWithPhone(sentences.slice(i).join(' '), language, onDone);
+      }
     }
+    return onDone();
   }
   speakWithPhone(text, language, onDone);
 }
@@ -209,12 +265,16 @@ async function loadChapter() {
   renderChips('explain');
   renderChips('recall');
   renderPlanViews();
+  // Get today's first lesson ready, here and straight after an exam is set up.
+  prepareAhead(null);
 }
 
 async function refreshPlan() {
   try {
     state.plan = await fetch('/api/plan').then((r) => r.json());
     renderPlanViews();
+    // While the student is on the home screen, get today's first lesson ready.
+    if ($('screen-home').classList.contains('active')) prepareAhead(null);
   } catch (err) {
     // Keep the last plan if the server is unreachable.
   }
@@ -318,6 +378,8 @@ function renderExplain(result) {
   const full = result.marks >= result.maxMarks;
   const finished = full || ex.turns >= 2;
   const next = finished ? result.next : null;
+  // The next lesson gets ready while the marks are being read out.
+  if (next && next.conceptId) prepareLesson(next.conceptId).catch(() => {});
   const maybe = (result.didYouMean || []).map((m) => `Did you mean ${m.term}?`).join(' ');
 
   // On screen: the score only. Everything else is spoken, and kept under "Show conversation".
@@ -398,11 +460,15 @@ function showQuestion() {
 }
 
 // Reads the exam question aloud, in English, as it would appear in the paper.
+function questionLine(q) {
+  return `Question, for ${q.marks} mark${q.marks === 1 ? '' : 's'}. ${q.text}`;
+}
+
 function askQuestion() {
   const q = state.explain.question;
   if (!q) return;
   showQuestion();
-  const text = `Question, for ${q.marks} mark${q.marks === 1 ? '' : 's'}. ${q.text}`;
+  const text = questionLine(q);
   state.explain.lastSaid = { parts: [{ text, language: 'English' }] };
   addLog('app', `Question (${q.marks} marks): ${q.text}`);
   $('explain-status').textContent = 'Speaking…';
@@ -785,7 +851,8 @@ async function renderHome() {
 
 // Today: start with the first item on today's plan.
 async function continueStudy() {
-  await refreshPlan();
+  // The home screen has just loaded the plan, so the lesson opens without waiting for it again.
+  if (state.plan && state.plan.today) refreshPlan(); else await refreshPlan();
   renderChips('explain');
   const first = chipConcepts()[0];
   if (first) {
@@ -1107,6 +1174,40 @@ function sparklineSvg(history) {
 
 // Learn first: the app teaches the concept in the home language, then asks the exam question in English.
 // A concept the student has already answered well is not taught again; the question comes straight away.
+// Lessons are prepared before the student asks for them: the text is written and its speech is voiced ahead,
+// so the lesson starts the moment it is opened. A prepared lesson is used once, then prepared fresh.
+const preparedLessons = new Map();
+function prepareLesson(conceptId) {
+  if (!conceptId) return Promise.reject(new Error('No concept'));
+  const key = `${conceptId}|${state.language}`;
+  if (preparedLessons.has(key)) return preparedLessons.get(key);
+  const lesson = fetch(`/api/learn?conceptId=${encodeURIComponent(conceptId)}&language=${encodeURIComponent(state.language)}`)
+    .then(async (res) => {
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not load');
+      if (data.say) prepareSpeech(data.say, data.lang);
+      if (data.question) prepareSpeech(questionLine(data.question), 'English');
+      return data;
+    });
+  preparedLessons.set(key, lesson);
+  lesson.catch(() => preparedLessons.delete(key));
+  if (preparedLessons.size > 8) preparedLessons.delete(preparedLessons.keys().next().value);
+  return lesson;
+}
+
+// Prepares the first lessons on today's plan (from the home screen), or the one after the current lesson.
+function prepareAhead(afterConceptId) {
+  if (!state.ready) return; // the language and the syllabus are not loaded yet
+  try {
+    const list = chipConcepts();
+    const at = afterConceptId ? list.findIndex((c) => c.id === afterConceptId) : -1;
+    const next = list[at + 1];
+    if (next) prepareLesson(next.id).catch(() => {});
+  } catch (err) {
+    // Preparing ahead is only a speed-up.
+  }
+}
+
 async function showLearnFirst(conceptId) {
   const ex = state.explain;
   ex.question = null;
@@ -1114,10 +1215,11 @@ async function showLearnFirst(conceptId) {
   $('explain-question').hidden = true;
   $('explain-score').hidden = true;
   $('explain-caption').textContent = '';
+  $('explain-status').textContent = 'Getting your lesson ready…';
   try {
-    const res = await fetch(`/api/learn?conceptId=${encodeURIComponent(conceptId)}&language=${encodeURIComponent(state.language)}`);
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Could not load');
+    const data = await prepareLesson(conceptId);
+    preparedLessons.delete(`${conceptId}|${state.language}`);
+    prepareAhead(conceptId);
     if (ex.conceptId !== conceptId) return; // the student moved to another concept
     if (!$('screen-explain').classList.contains('active')) return; // the student left the lesson; do not start speaking on another screen
     ex.question = data.question;
@@ -1170,6 +1272,7 @@ $('menu-lang-save').addEventListener('click', () => {
   const setupLanguage = document.getElementById('language');
   if (setupLanguage) setupLanguage.value = state.language;
   $('menu-panel').hidden = true;
+  prepareAhead(null);
 });
 
 // The home language is chosen once: Save stores it and hides the choice.
@@ -1211,6 +1314,7 @@ document.addEventListener('change', (event) => {
   if (savedLanguage) state.language = savedLanguage;
   $('language').value = state.language;
   if (savedLanguage) $('lang-field').hidden = true;
+  state.ready = true; // the language is known, so lessons can be prepared ahead
   await loadChapter();
   attachPushToTalk('explain');
   attachPushToTalk('recall');
