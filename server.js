@@ -1268,8 +1268,9 @@ async function handleApi(req, res, url) {
     const language = LANGUAGES.includes(body.language) ? body.language : 'Hindi';
     const concepts = conceptsFor(loadProgress(studentId));
     // With the AI key, the model reads the question (any language, misheard words). Without it, the words are matched.
-    let concept = null;
-    if (API_KEY) {
+    // A question that names a concept outright ("what is friction") needs no search, so it is answered at once.
+    let concept = matchConceptByName(text, concepts);
+    if (!concept && API_KEY) {
       try {
         concept = await claudeFindConcept(text, concepts, language);
       } catch (err) {

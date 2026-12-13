@@ -31,19 +31,28 @@
         <p id="home-greet" class="greet">Welcome.</p>
         <p id="home-exam" class="home-exam"></p>
       </div>
+      <!-- Voice first: the student says what they want. Every button below can also be reached by speaking here. -->
+      <div class="home-voice">
+        <button id="home-mic" class="mic-hero" type="button" aria-label="Tap and speak">&#127897;</button>
+        <p class="status" id="home-status">Tap the mic and tell me what to do</p>
+        <p class="heard" id="home-heard"></p>
+        <p class="voice-hints">Try: &ldquo;Start today's lesson&rdquo; &middot; &ldquo;What is friction?&rdquo; &middot; &ldquo;Test me&rdquo;</p>
+      </div>
       <button class="lesson-hero tint-exam" data-go="today">
         <span class="ico" aria-hidden="true">&#128214;</span>
-        <span class="name">Start today's lesson</span>
-        <span class="sub">Today's items from your plan</span>
-        <span class="bar" aria-hidden="true"><i id="home-bar"></i></span>
-        <span id="home-progress" class="prog"></span>
+        <span class="lesson-text">
+          <span class="name">Start today's lesson</span>
+          <span class="sub">Today's items from your plan</span>
+          <span class="bar" aria-hidden="true"><i id="home-bar"></i></span>
+          <span id="home-progress" class="prog"></span>
+        </span>
+        <span class="voice-tag"><span aria-hidden="true">&#127897;</span> Spoken</span>
       </button>
-      <p class="more-label">Practise more</p>
       <div class="cards">
-        <button class="card-btn tint-recall" data-go="recall"><span class="ico" aria-hidden="true">&#129504;</span><span class="name">Recall</span><span class="sub">Say it from memory</span></button>
-        <button class="card-btn tint-rapid" data-go="rapid"><span class="ico" aria-hidden="true">&#9889;</span><span class="name">Rapid-fire test</span><span class="sub">Quick questions, weakest first</span></button>
+        <button class="card-btn tint-recall" data-go="recall"><span class="voice-tag"><span aria-hidden="true">&#127897;</span> Spoken</span><span class="ico" aria-hidden="true">&#129504;</span><span class="name">Recall</span><span class="sub">Say it from memory</span></button>
+        <button class="card-btn tint-rapid" data-go="rapid"><span class="voice-tag"><span aria-hidden="true">&#127897;</span> Spoken</span><span class="ico" aria-hidden="true">&#9889;</span><span class="name">Rapid-fire test</span><span class="sub">Quick questions, weakest first</span></button>
       </div>
-      <button class="ask-bar" data-go="ask"><span aria-hidden="true">&#128269;</span> <strong>Stuck on something?</strong> <small>Ask me</small></button>
+      <button class="ask-bar" data-go="ask"><span aria-hidden="true">&#9000;</span> <small>Prefer to type? Ask a question here</small></button>
     </section>
 
     <!-- Ask anything: the student names any concept by voice and hears it explained -->

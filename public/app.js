@@ -20,6 +20,7 @@ const state = {
   recall: { conceptId: null, failures: 0 },
   setup: { conceptId: null, failures: 0 },
   ask: { conceptId: null, failures: 0 },
+  home: { conceptId: null, failures: 0 },
   rapid: { conceptId: null, failures: 0, queue: [], index: 0, scores: [] },
 };
 
@@ -240,7 +241,8 @@ function handleHeard(prefix, heard) {
     if (mode.failures >= MAX_VOICE_FAILURES) {
       status.textContent = 'Having trouble? Type your answer below.';
       if (prefix === 'explain') $('explain-form').hidden = false;
-      $(`${prefix}-text`).focus();
+      const typed = $(`${prefix}-text`);
+      if (typed) typed.focus();
     }
     return;
   }
@@ -334,6 +336,7 @@ function conceptName(conceptId) {
 async function submitAnswer(prefix, text) {
   if (prefix === 'setup') return submitSetup(text);
   if (prefix === 'ask') return submitAsk(text);
+  if (prefix === 'home') return routeHome(text);
   if (prefix === 'rapid') return submitRapid(text);
   if (prefix === 'explain') {
     addLog('me', text);
@@ -713,7 +716,8 @@ function renderPlanViews() {
     </div>`;
 }
 
-const GREETINGS = { Hindi: 'Namaste', Tamil: 'Vanakkam', Telugu: 'Namaskaram', Kannada: 'Namaskara', Malayalam: 'Namaskaram' };
+// The greeting is written in the script of the home language the student chose.
+const GREETINGS = { Hindi: 'नमस्ते', Tamil: 'வணக்கம்', Telugu: 'నమస్కారం', Kannada: 'ನಮಸ್ಕಾರ', Malayalam: 'നമസ്കാരം' };
 const NATIVE_NAMES = { Hindi: 'हिन्दी', Tamil: 'தமிழ்', Telugu: 'తెలుగు', Kannada: 'ಕನ್ನಡ', Malayalam: 'മലയാളം' };
 
 // The top of the home screen: a greeting, the days left, and how much of the syllabus is done.
@@ -878,6 +882,8 @@ async function signOut() {
 // ---------- home: at-a-glance strip and the Continue card ----------
 
 async function renderHome() {
+  $('home-status').textContent = 'Tap the mic and tell me what to do';
+  $('home-heard').textContent = '';
   await refreshPlan();
 }
 
@@ -1308,6 +1314,7 @@ $('menu-lang-save').addEventListener('click', () => {
   const setupLanguage = document.getElementById('language');
   if (setupLanguage) setupLanguage.value = state.language;
   $('menu-panel').hidden = true;
+  renderPlanViews(); // the greeting follows the language
   prepareAhead(null);
 });
 
@@ -1355,9 +1362,35 @@ document.addEventListener('change', (event) => {
   attachPushToTalk('explain');
   attachPushToTalk('recall');
   attachPushToTalk('ask');
+  attachPushToTalk('home');
 })();
 
 // ---------- Ask anything: say a concept, hear it explained ----------
+
+// The home mic: the student says what they want, in English or their own language, and the app goes there.
+// Anything that is not a request to open a screen is treated as a question about the book.
+function routeHome(text) {
+  const said = ` ${String(text).toLowerCase()} `;
+  const has = (...words) => words.some((w) => said.includes(w));
+  const asksSomething = /^\s*(what|why|how|when|where|which|who|explain|define|tell me about|describe)\b/i.test(text)
+    || has('என்றால் என்ன', 'என்ன', 'ஏன்', 'எப்படி', 'क्या है', 'क्यों', 'कैसे', 'అంటే ఏమిటి', 'ಎಂದರೇನು', 'എന്താണ്');
+  let go = null;
+  if (!asksSomething) {
+    if (has('set up', 'setup', 'new exam', 'add exam', 'add an exam', 'change my exam')) go = 'setup';
+    else if (has('my exam', 'progress', 'days left', 'how am i doing', 'முன்னேற்றம்', 'प्रगति')) go = 'dashboard';
+    else if (has('rapid', 'quiz', 'test me', 'test', 'சோதனை', 'டெஸ்ட்', 'टेस्ट', 'परीक्षा लो')) go = 'rapid';
+    else if (has('recall', 'memory', 'revise', 'revision', 'நினைவு', 'याद')) go = 'recall';
+    else if (has('lesson', 'start', 'today', 'study', 'teach', 'learn', 'begin', 'continue', 'next',
+      'பாடம்', 'படி', 'தொடங்', 'ஆரம்பி', 'पाठ', 'शुरू', 'पढ़', 'పాఠం', 'ಪಾಠ', 'പാഠം')) go = 'today';
+  }
+  if (go) {
+    $('home-status').textContent = 'Opening…';
+    return show(go);
+  }
+  show('ask');
+  $('ask-heard').textContent = `You asked: "${text}"`;
+  return submitAsk(text);
+}
 
 async function submitAsk(text) {
   const status = $('ask-status');

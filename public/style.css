@@ -440,3 +440,29 @@ header.top { position: relative; }
 /* When the marks are on screen the mic gets smaller, and a long answer scrolls instead of being cut off. */
 #screen-explain.active { overflow-y: auto; }
 #screen-explain .score-big:not([hidden]) ~ .mic-hero { width: 124px; height: 124px; font-size: 48px; }
+
+/* Home v6, voice first: the mic is the main control; every card says it is spoken */
+#screen-home .home-voice { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 6px 4px; }
+#screen-home .mic-hero { flex: 0 0 auto; width: 148px; height: 148px; border-radius: 50%; padding: 0; margin: 12px 0 10px; font-size: 62px; line-height: 1; border: none; background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 12px color-mix(in srgb, var(--accent) 14%, transparent); }
+#screen-home .mic-hero.listening { background: #c0392b; color: #fff; animation: mic-pulse 1.2s ease-out infinite; }
+#screen-home .mic-hero.busy { opacity: 0.55; }
+@media (prefers-reduced-motion: reduce) { #screen-home .mic-hero.listening { animation: none; } }
+#screen-home .home-voice .status { margin: 0; font-size: 18px; font-weight: 600; color: var(--ink); min-height: 1.4em; }
+#screen-home .home-voice .heard { margin: 0; font-size: 14px; color: var(--muted); }
+#screen-home .home-voice .heard:empty { display: none; }
+#screen-home .voice-hints { margin: 2px 0 0; font-size: 13px; line-height: 1.4; color: var(--muted); max-width: 34ch; }
+#screen-home .lesson-hero { flex: 0 0 auto; min-height: 0; flex-direction: row; align-items: center; justify-content: flex-start; gap: 14px; padding: 14px 16px; text-align: left; position: relative; }
+#screen-home .lesson-hero .ico { font-size: 40px; }
+#screen-home .lesson-hero .lesson-text { flex: 1 1 auto; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+#screen-home .lesson-hero .name { font-size: 19px; }
+#screen-home .lesson-hero .sub { font-size: 14px; }
+#screen-home .lesson-hero .bar { margin-top: 5px; max-width: none; }
+.voice-tag { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 700; letter-spacing: 0.03em; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+#screen-home .lesson-hero .voice-tag { align-self: flex-start; }
+#screen-home .card-btn { position: relative; min-height: 96px; padding-top: 26px; }
+#screen-home .card-btn .voice-tag { position: absolute; top: 8px; right: 8px; }
+#screen-home .card-btn .sub { display: none; }
+#screen-home .ask-bar { min-height: 40px; border: none; background: transparent; }
+#screen-home .ask-bar small { font-size: 14px; color: var(--accent); }
+#screen-home .mic-hero { width: 124px; height: 124px; font-size: 52px; margin: 10px 0 8px; }
+#screen-home.active { gap: 10px; padding-bottom: 8px; }
