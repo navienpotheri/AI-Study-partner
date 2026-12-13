@@ -1455,8 +1455,9 @@ async function homeSetup(text) {
       state.home.settingUp = false;
       if (data.saved) await loadChapter();
     }
-    $('home-reply').textContent = line;
-    $('home-reply').hidden = false;
+    // The plan is only spoken. A question about something missing is also shown, so the student knows what to say.
+    $('home-reply').textContent = data.saved ? '' : line;
+    $('home-reply').hidden = Boolean(data.saved);
     status.textContent = 'Listen…';
     speak(line, 'English', () => {
       status.textContent = data.saved ? 'Tap the mic and say "Start my lesson"' : homeIdleLine();

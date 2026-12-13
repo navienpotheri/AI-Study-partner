@@ -514,3 +514,6 @@ header.top { position: relative; }
 .card.decision[data-state="down"] { background: #fdecec; }
 .card.decision p { margin: 0; font-size: 17px; line-height: 1.4; }
 @media (prefers-color-scheme: dark) { .card.decision[data-state="up"] { background: #1a3a2a; } .card.decision[data-state="down"] { background: #3a1f1f; } }
+
+/* Home: what the student said is not written out */
+#screen-home #home-heard { display: none; }
