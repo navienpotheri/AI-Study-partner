@@ -11,10 +11,10 @@ Built for the Scaler × Wispr Flow hackathon "India Runs on Voice" (Education tr
 | ![Home: one microphone](screenshots/v16/06-home-no-exam.jpg) | ![The plan made from one spoken sentence](screenshots/v16/08-setup.jpg) | ![My notes: take a photo](screenshots/v16/09-my-notes.jpg) |
 
 - **Live app:** https://ai-study-partner-ndrw.onrender.com (free hosting; the first load can take up to a minute while the server wakes)
-- **Demo video (2 min 50 s):** https://youtu.be/4t2UliiwlZM
+- **Demo video (2 min 32 s, recorded on today's app, 13 December):** [deck/Study-Partner-demo-v2.mp4](deck/Study-Partner-demo-v2.mp4). The earlier Round 2 video (30 November build) is at https://youtu.be/4t2UliiwlZM
 - **Pitch deck:** [deck/Study-Partner-deck.pdf](deck/Study-Partner-deck.pdf). A copy with the demo video embedded on slide 5, which plays in Adobe Acrobat, is at [deck/Study-Partner-deck-with-video.pdf](deck/Study-Partner-deck-with-video.pdf).
 
-The demo video and the deck were recorded on 30 November. The app has moved on since: the home screen is now a single microphone, and the conversation, setup by voice on home, My notes and the extra measures described below were added on 13 December. The live app and this repository are the current version.
+The deck and its embedded demo video were updated on 13 December to show the current app: the single microphone on home, setup by voice, the spoken lesson and marking, and a question asked by voice. The YouTube video is the earlier 30 November build.
 
 ## Run it with one command
 
