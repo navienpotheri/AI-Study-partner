@@ -547,6 +547,10 @@ async function loadDashboard() {
   $('d-coverage').textContent = `${d.coverage.practised}/${d.coverage.total}`;
   $('d-mastery').textContent = `${d.mastery}%`;
   $('d-retention').textContent = `${d.retention}%`;
+  $('d-english').textContent = d.englishReadiness === null ? '-' : `${d.englishReadiness}%`;
+  $('d-return').textContent = `${d.returnDays}/7`;
+  $('d-decision').textContent = `${d.decision.state === 'up' ? '\u2191 ' : d.decision.state === 'down' ? '\u2193 ' : ''}${d.decision.text}`;
+  $('d-decision-card').dataset.state = d.decision.state;
   $('d-readiness').textContent = `${d.readiness.score}%`;
   $('d-range').textContent = `Your confidence is likely between ${d.readiness.low}% and ${d.readiness.high}%. ${d.readiness.label}`;
   const plan = $('d-plan');

@@ -507,3 +507,10 @@ header.top { position: relative; }
 @media (prefers-color-scheme: dark) { .plan-summary { background: #1a3a2a; } }
 .setup-how { margin-top: 14px; }
 #screen-setup .status:empty, #screen-setup .heard:empty { display: none; }
+
+/* My exam: the five measures, and the marks decision */
+#screen-dashboard .tiles { grid-template-columns: 1fr 1fr; }
+.card.decision[data-state="up"] { background: #e7f7ee; }
+.card.decision[data-state="down"] { background: #fdecec; }
+.card.decision p { margin: 0; font-size: 17px; line-height: 1.4; }
+@media (prefers-color-scheme: dark) { .card.decision[data-state="up"] { background: #1a3a2a; } .card.decision[data-state="down"] { background: #3a1f1f; } }

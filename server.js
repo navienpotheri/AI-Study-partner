@@ -1130,6 +1130,23 @@ function buildDashboard(progress) {
     : null;
   const termsLearned = new Set(explains.flatMap((a) => a.termsHit || [])).size;
 
+  // Return: on how many of the last 7 days the student came back and answered something.
+  const dayOf = (at) => new Date(at + 5.5 * 3600000).toISOString().slice(0, 10);
+  const returnDays = new Set(attempts.filter((a) => a.at >= weekAgo).map((a) => dayOf(a.at))).size;
+  // Decision: are marks rising? The later half of the graded answers is compared with the earlier half.
+  let decision = { state: 'none', change: 0, text: 'Answer at least 4 questions and I will tell you if your marks are rising.' };
+  if (explains.length >= 4) {
+    const half = Math.floor(explains.length / 2);
+    const before = average(explains.slice(0, half).map((a) => a.score));
+    const after = average(explains.slice(-half).map((a) => a.score));
+    const change = Math.round(after - before);
+    decision = change >= 5
+      ? { state: 'up', change, text: `Marks are rising, up ${change} points. Keep going with the plan.` }
+      : change <= -5
+        ? { state: 'down', change, text: `Marks have dropped ${-change} points. Slow down and use Recall on the weak concepts.` }
+        : { state: 'flat', change, text: 'Marks are steady. Use Recall and the Rapid-fire test to push them up.' };
+  }
+
   const strong = scope.filter((c) => (bestByConcept[c.id] || 0) >= 85).map((c) => c.name);
   const weak = scope.filter((c) => bestByConcept[c.id] !== undefined && bestByConcept[c.id] < LEARNED_SCORE).map((c) => c.name);
   const chaptersLeft = new Set(scope.filter((c) => !isLearned(memory, c.id)).map((c) => c.chapter)).size;
@@ -1146,6 +1163,8 @@ function buildDashboard(progress) {
     fluency,
     englishReadiness,
     englishPractice: englishPractice.length,
+    returnDays,
+    decision,
     termsLearned,
     pace: { needPerDay: plan.quota, actualPerDay: Math.round((learnedThisWeek / 7) * 10) / 10 },
     readiness: {
