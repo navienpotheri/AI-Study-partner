@@ -20,7 +20,7 @@ const state = {
   recall: { conceptId: null, failures: 0 },
   setup: { conceptId: null, failures: 0 },
   ask: { conceptId: null, failures: 0 },
-  home: { conceptId: null, failures: 0 },
+  home: { conceptId: null, failures: 0, history: [] },
   rapid: { conceptId: null, failures: 0, queue: [], index: 0, scores: [] },
 };
 
@@ -108,6 +108,15 @@ function splitSentences(text) {
     }
   }
   if (out.length > 1 && out[out.length - 1].length < 30) out.splice(-2, 2, `${out[out.length - 2]} ${out[out.length - 1]}`);
+  // A long opening sentence is cut at a comma, so the first words are voiced sooner.
+  if (out.length && out[0].length > 90) {
+    const first = out[0];
+    let cut = -1;
+    for (let i = first.indexOf(', '); i !== -1; i = first.indexOf(', ', i + 1)) {
+      if (i >= 25 && first.length - i >= 25 && (cut === -1 || Math.abs(i - first.length / 2) < Math.abs(cut - first.length / 2))) cut = i;
+    }
+    if (cut !== -1) out.splice(0, 1, first.slice(0, cut + 1), first.slice(cut + 2));
+  }
   return out.length ? out : [String(text)];
 }
 
@@ -732,6 +741,16 @@ function renderHomeHello(plan) {
     : 'Set up your exam to get a daily plan.';
   const totals = plan.totals || { learned: 0, total: 0 };
   $('home-progress').textContent = totals.total ? `${totals.learned} of ${totals.total} concepts done` : '';
+  // One next step under the mic: set up the exam first, then today's lesson.
+  const next = $('home-next');
+  next.dataset.go = plan.hasExam ? 'today' : 'setup';
+  next.innerHTML = plan.hasExam
+    ? (plan.today.length ? "Start today's lesson &rarr;" : 'Done for today. Practise more &rarr;')
+    : 'Set up my exam &rarr;';
+  if (plan.hasExam && !plan.today.length) next.dataset.go = 'dashboard';
+  $('home-hints').textContent = plan.hasExam
+    ? 'Say "Start my lesson", "Test me", "What is friction?", or just tell me how your day went.'
+    : 'Say your class, subject, exam date and chapters. Or just say hello.';
   $('home-bar').style.width = totals.total ? `${Math.round((totals.learned / totals.total) * 100)}%` : '0%';
 }
 
@@ -882,8 +901,9 @@ async function signOut() {
 // ---------- home: at-a-glance strip and the Continue card ----------
 
 async function renderHome() {
-  $('home-status').textContent = 'Tap the mic and tell me what to do';
+  $('home-status').textContent = 'Tap and talk to me';
   $('home-heard').textContent = '';
+  $('home-reply').hidden = true;
   await refreshPlan();
 }
 
@@ -891,6 +911,13 @@ async function renderHome() {
 
 // Today: start with the first item on today's plan.
 async function continueStudy() {
+  if (state.plan && state.plan.hasExam === false) {
+    show('setup');
+    const line = 'First, tell me about your exam: your class, the subject, the date, and the chapters.';
+    $('setup-status').textContent = line;
+    speak(line);
+    return;
+  }
   // The home screen has just loaded the plan, so the lesson opens without waiting for it again.
   if (state.plan && state.plan.today) refreshPlan(); else await refreshPlan();
   renderChips('explain');
@@ -1259,7 +1286,18 @@ async function showLearnFirst(conceptId) {
   $('explain-feedback').hidden = true;
   renderLessonStep(conceptId);
   try {
-    const data = await prepareLesson(conceptId);
+    const lesson = prepareLesson(conceptId);
+    // If the lesson is not ready at once, the app says which concept is coming, so there is no silence.
+    let leadIn = Promise.resolve();
+    const quick = await Promise.race([lesson.then(() => true, () => true), new Promise((r) => setTimeout(() => r(false), 350))]);
+    if (!quick && ex.conceptId === conceptId && $('screen-explain').classList.contains('active')) {
+      leadIn = new Promise((resolve) => {
+        speak(`Let us begin with ${conceptName(conceptId)}. Listen carefully.`, 'English', resolve);
+        setTimeout(resolve, 6000);
+      });
+    }
+    const data = await lesson;
+    await leadIn;
     preparedLessons.delete(`${conceptId}|${state.language}`);
     prepareAhead(conceptId);
     if (ex.conceptId !== conceptId) return; // the student moved to another concept
@@ -1367,29 +1405,73 @@ document.addEventListener('change', (event) => {
 
 // ---------- Ask anything: say a concept, hear it explained ----------
 
-// The home mic: the student says what they want, in English or their own language, and the app goes there.
-// Anything that is not a request to open a screen is treated as a question about the book.
-function routeHome(text) {
-  const said = ` ${String(text).toLowerCase()} `;
+// The home mic. A clear request ("start my lesson", "test me") is acted on at once.
+// Exam details go straight to setup. Everything else is a conversation: the app answers aloud,
+// in the home language, and takes the student where they need to go.
+const EXAM_DETAILS = /\b(class|grade|std|standard)\s*\d|\bchapters?\b|half.?yearly|quarterly|annual exam|\b\d{1,2}(st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}\b/i;
+
+function goFromHome(go, topic, text) {
+  if (go === 'lesson') return show('today');
+  if (go === 'rapid') return show('rapid');
+  if (go === 'recall') return show('recall');
+  if (go === 'exam') return show('dashboard');
+  if (go === 'setup') return show('setup');
+  if (go === 'ask') {
+    show('ask');
+    $('ask-heard').textContent = `You asked: "${text}"`;
+    return submitAsk(topic || text);
+  }
+  return null;
+}
+
+async function routeHome(text) {
+  const status = $('home-status');
+  const said = ` ${String(text).toLowerCase().replace(/[.!?,]/g, ' ')} `;
   const has = (...words) => words.some((w) => said.includes(w));
-  const asksSomething = /^\s*(what|why|how|when|where|which|who|explain|define|tell me about|describe)\b/i.test(text)
-    || has('என்றால் என்ன', 'என்ன', 'ஏன்', 'எப்படி', 'क्या है', 'क्यों', 'कैसे', 'అంటే ఏమిటి', 'ಎಂದರೇನು', 'എന്താണ്');
-  let go = null;
-  if (!asksSomething) {
-    if (has('set up', 'setup', 'new exam', 'add exam', 'add an exam', 'change my exam')) go = 'setup';
-    else if (has('my exam', 'progress', 'days left', 'how am i doing', 'முன்னேற்றம்', 'प्रगति')) go = 'dashboard';
-    else if (has('rapid', 'quiz', 'test me', 'test', 'சோதனை', 'டெஸ்ட்', 'टेस्ट', 'परीक्षा लो')) go = 'rapid';
-    else if (has('recall', 'memory', 'revise', 'revision', 'நினைவு', 'याद')) go = 'recall';
-    else if (has('lesson', 'start', 'today', 'study', 'teach', 'learn', 'begin', 'continue', 'next',
-      'பாடம்', 'படி', 'தொடங்', 'ஆரம்பி', 'पाठ', 'शुरू', 'पढ़', 'పాఠం', 'ಪಾಠ', 'പാഠം')) go = 'today';
+  const hasExam = Boolean(state.plan && state.plan.hasExam);
+
+  if (EXAM_DETAILS.test(text) && (!hasExam || has('exam', 'chapter'))) {
+    show('setup');
+    $('setup-heard').textContent = `You said: "${text}"`;
+    return submitSetup(text);
   }
-  if (go) {
-    $('home-status').textContent = 'Opening…';
-    return show(go);
+  // Short, clear requests do not need the model.
+  if (said.trim().split(/\s+/).length <= 6) {
+    if (has('test me', 'rapid fire', 'rapid-fire', 'quiz me')) return show('rapid');
+    if (has('start my lesson', 'start the lesson', 'start today', 'start lesson', "today's lesson", 'todays lesson', 'next lesson', 'பாடம் தொடங்', 'पाठ शुरू')) return show('today');
+    if (has('my progress', 'days left')) return show('dashboard');
   }
-  show('ask');
-  $('ask-heard').textContent = `You asked: "${text}"`;
-  return submitAsk(text);
+  if (state.mode !== 'claude') return goFromHome('ask', '', text);
+
+  status.textContent = 'Thinking…';
+  $('home-mic').classList.add('busy');
+  const history = state.home.history;
+  try {
+    const res = await fetch('/api/talk', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text, language: state.language, name: state.name || '', history }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Request failed');
+    $('home-mic').classList.remove('busy');
+    if (!data.say) return goFromHome(data.go, data.topic, text);
+    history.push({ who: 'me', text }, { who: 'app', text: data.say });
+    if (history.length > 8) history.splice(0, history.length - 8);
+    $('home-reply').textContent = data.say;
+    $('home-reply').hidden = false;
+    status.textContent = 'Listen…';
+    speak(data.say, data.lang, () => {
+      if (!$('screen-home').classList.contains('active')) return;
+      if (data.go && data.go !== 'none') return goFromHome(data.go, data.topic, text);
+      status.textContent = 'Tap and talk to me';
+      return null;
+    });
+  } catch (err) {
+    $('home-mic').classList.remove('busy');
+    status.textContent = 'I could not answer just now. Tap the mic and try again.';
+  }
+  return null;
 }
 
 async function submitAsk(text) {

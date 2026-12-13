@@ -558,14 +558,91 @@ const teachCache = new Map();
 // ---------- teaching text, and finding a concept from a question ----------
 
 // What the app says to teach a concept: in the home language with Claude, the textbook definition without.
+const TEACH_STORE = 'teach-texts'; // kept beside student records, so it survives restarts
 function teachText(concept, language) {
   const key = `${concept.id}|${language}`;
   if (teachCache.has(key)) return teachCache.get(key);
+  const kept = store.students[TEACH_STORE] && store.students[TEACH_STORE].texts;
+  if (kept && kept[key]) {
+    const ready = Promise.resolve({ say: kept[key], lang: language });
+    teachCache.set(key, ready);
+    return ready;
+  }
   const made = writeTeachText(concept, language);
   teachCache.set(key, made);
   // A fallback to the English definition is not kept: the next request tries Claude again.
-  made.then((t) => { if (API_KEY && t.lang === 'English') teachCache.delete(key); }, () => teachCache.delete(key));
+  made.then((t) => {
+    if (API_KEY && t.lang === 'English') return teachCache.delete(key);
+    if (t.lang !== language) return null;
+    const all = store.students[TEACH_STORE] || { texts: {} };
+    all.texts = all.texts || {};
+    all.texts[key] = t.say;
+    return saveProgress(TEACH_STORE, all);
+  }, () => teachCache.delete(key)).catch(() => {});
   return made;
+}
+
+// The same sentence split the app uses, so speech voiced ahead here is the speech the app asks for.
+function splitSentences(text) {
+  const pieces = String(text).split(/([.!?।]+["')\]]*\s+)/);
+  const out = [];
+  let current = '';
+  for (let i = 0; i < pieces.length; i += 2) {
+    current += pieces[i] + (pieces[i + 1] || '');
+    if (current.trim().length >= 30 || i + 2 >= pieces.length) {
+      if (current.trim()) out.push(current.trim());
+      current = '';
+    }
+  }
+  if (out.length > 1 && out[out.length - 1].length < 30) out.splice(-2, 2, `${out[out.length - 2]} ${out[out.length - 1]}`);
+  // A long opening sentence is cut at a comma, so the first words are voiced sooner.
+  if (out.length && out[0].length > 90) {
+    const first = out[0];
+    let cut = -1;
+    for (let i = first.indexOf(', '); i !== -1; i = first.indexOf(', ', i + 1)) {
+      if (i >= 25 && first.length - i >= 25 && (cut === -1 || Math.abs(i - first.length / 2) < Math.abs(cut - first.length / 2))) cut = i;
+    }
+    if (cut !== -1) out.splice(0, 1, first.slice(0, cut + 1), first.slice(cut + 2));
+  }
+  return out.length ? out : [String(text)];
+}
+
+// Gets lessons ready before the student opens them: the text, and for the first ones the speech too.
+function warmLessons(concepts, language, voiced = 1) {
+  concepts.forEach((concept, i) => {
+    teachText(concept, language).then((t) => {
+      if (i >= voiced || !SARVAM_KEY) return;
+      const code = LANG_CODES[t.lang] || 'en-IN';
+      splitSentences(t.say).forEach((s) => cachedSpeech(s.slice(0, 700), code, '').catch(() => {}));
+    }).catch(() => {});
+  });
+}
+
+// The home mic: a short spoken conversation that also decides where the student goes next.
+const TALK_ACTIONS = ['lesson', 'rapid', 'recall', 'exam', 'setup', 'ask', 'none'];
+async function claudeTalk(text, language, name, plan, history) {
+  const exam = plan.hasExam ? plan.exams[0] : null;
+  const today = plan.today.filter((t) => t.kind === 'learn').slice(0, 3).map((t) => t.name).join(', ');
+  const context = exam
+    ? `The student has a ${exam.subject} exam in ${exam.daysLeft} days. ${plan.totals.learned} of ${plan.totals.total} concepts are learned. Today's lesson: ${today || 'done for today'}.`
+    : 'The student has not set up an exam yet.';
+  const system =
+    `You are Study Partner, a warm study companion for a Class 8 student in an Indian government school${name ? ` named ${name}` : ''}. You are speaking aloud, in a real conversation. ` +
+    `Reply in clear, natural spoken ${language}, in ${language} script, the way a kind elder sibling who teaches would speak. Keep science words and the words "exam", "lesson" and "test" in English letters. ` +
+    'One or two short sentences. No lists, no symbols, no emoji. Respond to what the student actually said: their day, their mood, their worry about the exam, a joke, a greeting. Then, when it fits, suggest one next step. ' +
+    'Do not lecture. Do not ask for personal details. If the student sounds very upset or unsafe, be kind and suggest they talk to a parent or a teacher. ' +
+    `${context} ` +
+    'Choose "go": "lesson" to start today\'s lesson, "rapid" for a quick spoken test, "recall" to practise saying definitions from memory, "exam" to show their progress, ' +
+    '"setup" to set up or change an exam, "ask" when they ask about a science idea (put the idea in English in "topic"), or "none" to keep talking. ' +
+    'Use "none" unless the student asked for it or clearly agreed to it. If no exam is set up and they want to study, use "setup" and ask them to say their class, subject, exam date and chapters. ' +
+    'Reply ONLY with JSON: {"say":"...","go":"...","topic":""}';
+  const past = history.map((h) => `${h.who === 'me' ? 'Student' : 'You'}: ${h.text}`).join('\n');
+  const result = await claudeJson(system, `${past ? `${past}\n` : ''}Student: ${text}`, 600);
+  return {
+    say: String(result.say || '').slice(0, 600),
+    go: TALK_ACTIONS.includes(result.go) ? result.go : 'none',
+    topic: String(result.topic || '').slice(0, 200),
+  };
 }
 
 async function writeTeachText(concept, language) {
@@ -1260,6 +1337,25 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, { ...taught, learned, question, source: taught.lang === 'English' ? 'demo' : 'claude' });
   }
 
+  // The home mic: the student says anything; the app answers aloud and says where to go next.
+  if (req.method === 'POST' && url.pathname === '/api/talk') {
+    const body = await readJsonBody(req);
+    const text = String(body.text || '').slice(0, 400);
+    if (!text.trim()) return sendJson(res, 400, { error: 'Nothing was said' });
+    if (!API_KEY) return sendJson(res, 200, { say: '', go: 'ask', topic: text, lang: 'English', source: 'demo' });
+    const language = LANGUAGES.includes(body.language) ? body.language : 'Hindi';
+    const name = String(body.name || '').replace(/[^\p{L} .'-]/gu, '').slice(0, 30);
+    const history = (Array.isArray(body.history) ? body.history : []).slice(-6)
+      .map((h) => ({ who: h && h.who === 'me' ? 'me' : 'app', text: String((h && h.text) || '').slice(0, 300) }));
+    try {
+      const reply = await claudeTalk(text, language, name, buildPlan(loadProgress(studentId)), history);
+      return sendJson(res, 200, { ...reply, lang: language, source: 'claude' });
+    } catch (err) {
+      console.error('Talk failed:', err.message);
+      return sendJson(res, 200, { say: '', go: 'ask', topic: text, lang: 'English', source: 'demo-fallback' });
+    }
+  }
+
   // Ask anything: the student asks about any concept in the book, by voice or text. The app finds it and explains it.
   if (req.method === 'POST' && url.pathname === '/api/ask') {
     const body = await readJsonBody(req);
@@ -1407,6 +1503,12 @@ async function handleApi(req, res, url) {
     saveProgress(studentId, progress);
     const plan = buildPlan(progress);
     const say = planSummary(plan);
+    // Today's lessons are written now, while the plan is being read out.
+    const homeLanguage = LANGUAGES.includes(body.language) ? body.language : progress.lastLanguage;
+    if (API_KEY && homeLanguage) {
+      const todays = plan.today.filter((t) => t.kind === 'learn').map((t) => findConcept(t.conceptId, progress)).filter(Boolean);
+      warmLessons(todays.slice(0, 6), homeLanguage, 1);
+    }
     return sendJson(res, 200, { parsed, missing: [], saved: true, source, message: say, say, plan });
   }
 
