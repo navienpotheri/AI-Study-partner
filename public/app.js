@@ -20,7 +20,7 @@ const state = {
   recall: { conceptId: null, failures: 0 },
   setup: { conceptId: null, failures: 0 },
   ask: { conceptId: null, failures: 0 },
-  home: { conceptId: null, failures: 0, history: [] },
+  home: { conceptId: null, failures: 0, history: [], settingUp: false },
   rapid: { conceptId: null, failures: 0, queue: [], index: 0, scores: [] },
 };
 
@@ -580,7 +580,7 @@ function insertExamScreen() {
   document.querySelector('main').insertAdjacentHTML('beforeend', `
     <section id="screen-setup" class="screen">
       <button class="back" data-go="home">&larr; Back</button>
-      <h2>Set up my exam</h2>
+      <h2>My exams and plan</h2>
       <div class="field" id="lang-field">
         <span>Your home language (chosen once)</span>
         <div class="lang-row">
@@ -594,17 +594,22 @@ function insertExamScreen() {
         <button id="lang-save" type="button">Save</button>
         </div>
       </div>
-      <p class="prompt"><strong>Tell me about your exam.</strong> For example: "Class 8 Science, half-yearly on 20 December, chapters 5 to 10." You can add more than one exam.</p>
-      <button id="setup-mic" class="mic" aria-label="Hold to speak">&#127897;</button>
+      <button id="setup-mic" class="mic" aria-label="Hold to speak" hidden>&#127897;</button>
       <p class="status" id="setup-status"></p>
       <p class="heard" id="setup-heard"></p>
-      <form id="setup-form" class="textform">
+      <div id="setup-result" class="result" hidden></div>
+      <div id="setup-plan"></div>
+      <p class="note setup-how">To add or change an exam, go to Home, tap the mic and tell me. <button type="button" class="link" id="setup-type">Type it instead</button></p>
+      <form id="setup-form" class="textform" hidden>
         <input id="setup-text" type="text" placeholder="Type your exam details here" autocomplete="off">
         <button type="submit">Save</button>
       </form>
-      <div id="setup-result" class="result" hidden></div>
-      <div id="setup-plan"></div>
     </section>`);
+  document.getElementById('setup-type').addEventListener('click', () => {
+    const form = document.getElementById('setup-form');
+    form.hidden = !form.hidden;
+    if (!form.hidden) document.getElementById('setup-text').focus();
+  });
   document.getElementById('setup-form').addEventListener('submit', (event) => {
     event.preventDefault();
     const input = document.getElementById('setup-text');
@@ -690,13 +695,6 @@ function renderPlanViews() {
   if (!plan) return;
   const learn = plan.today.filter((t) => t.kind === 'learn').length;
   const review = plan.today.length - learn;
-  const todaySub = document.querySelector('.tint-exam .sub');
-  if (todaySub) {
-    const count = plan.today.length;
-    todaySub.textContent = count
-      ? `${count} concept${count === 1 ? '' : 's'}, about ${Math.max(5, count * 3)} minutes${review ? ` · ${review} to review` : ''}`
-      : 'Done for today. Well done.';
-  }
   renderHomeHello(plan);
   const box = document.getElementById('setup-plan');
   if (!box) return;
@@ -710,10 +708,20 @@ function renderPlanViews() {
   const dayRows = shown.map((d) => `
     <div class="row"><span>${d.day === 1 ? 'Today' : `Day ${d.day}`}<br><small>${d.date.slice(8)}/${d.date.slice(5, 7)}</small></span><b>${escapeHtml(d.concepts.join(', '))}</b></div>`).join('');
   const more = plan.days.length - shown.length;
+  const lead = plan.hasExam ? plan.exams[0] : null;
+  const left = plan.totals.total - plan.totals.learned;
+  const summary = lead
+    ? `You have ${lead.daysLeft} day${lead.daysLeft === 1 ? '' : 's'} to your ${escapeHtml(lead.subject)} exam, and ${left} concept${left === 1 ? '' : 's'} to learn. We will do ${plan.quota} a day${lead.revisionDays ? ` and keep the last ${lead.revisionDays} day${lead.revisionDays === 1 ? '' : 's'} for revision` : ''}.`
+    : 'No exam yet. Go to Home, tap the mic, and tell me your class, subject, exam date and chapters.';
+  if (!plan.hasExam) {
+    box.innerHTML = `<p class="plan-summary">${summary}</p>`;
+    return;
+  }
   box.innerHTML = `
+    <p class="plan-summary">${summary}</p>
     <div class="card">
       <h3>My exams</h3>
-      ${plan.hasExam ? examRows : '<p class="muted">No exam yet. Tell me about your exam above. Until then, you can try Chapter 2.</p>'}
+      ${examRows}
     </div>
     <div class="card">
       <h3>My study plan</h3>
@@ -721,7 +729,6 @@ function renderPlanViews() {
       ${dayRows || '<p class="good">Every concept is learned. Keep reviewing.</p>'}
       ${more > 0 ? `<p class="muted">Then ${more} more day${more === 1 ? '' : 's'} of new concepts, and ${plan.exams[0].revisionDays} day${plan.exams[0].revisionDays === 1 ? '' : 's'} of revision before the exam.</p>` : ''}
       <p class="note">The plan updates every day. If you miss a day, the rest is spread over the days left.</p>
-      <button class="primary" data-go="today">Start today</button>
     </div>`;
 }
 
@@ -736,22 +743,24 @@ function renderHomeHello(plan) {
   const hello = GREETINGS[state.language] || 'Welcome';
   greet.textContent = state.name ? `${hello}, ${state.name}.` : `${hello}.`;
   const exam = plan.hasExam && plan.exams && plan.exams[0];
-  $('home-exam').textContent = exam
-    ? `${exam.daysLeft} day${exam.daysLeft === 1 ? '' : 's'} to your ${exam.subject} exam.`
-    : 'Set up your exam to get a daily plan.';
   const totals = plan.totals || { learned: 0, total: 0 };
-  $('home-progress').textContent = totals.total ? `${totals.learned} of ${totals.total} concepts done` : '';
-  // One next step under the mic: set up the exam first, then today's lesson.
+  $('home-exam').textContent = exam
+    ? `${exam.daysLeft} day${exam.daysLeft === 1 ? '' : 's'} to your ${exam.subject} exam · ${totals.learned} of ${totals.total} concepts done`
+    : "Let's set up your exam first.";
+  // "Start today's lesson" lives here and nowhere else. Before an exam is set up there is no button: the mic is the setup.
   const next = $('home-next');
-  next.dataset.go = plan.hasExam ? 'today' : 'setup';
-  next.innerHTML = plan.hasExam
-    ? (plan.today.length ? "Start today's lesson &rarr;" : 'Done for today. Practise more &rarr;')
-    : 'Set up my exam &rarr;';
-  if (plan.hasExam && !plan.today.length) next.dataset.go = 'dashboard';
+  next.hidden = !plan.hasExam;
+  next.dataset.go = plan.today.length ? 'today' : 'dashboard';
+  next.innerHTML = plan.today.length ? "Start today's lesson &rarr;" : 'Done for today. Practise more &rarr;';
   $('home-hints').textContent = plan.hasExam
     ? 'Say "Start my lesson", "Test me", "What is friction?", or just tell me how your day went.'
-    : 'Say your class, subject, exam date and chapters. Or just say hello.';
-  $('home-bar').style.width = totals.total ? `${Math.round((totals.learned / totals.total) * 100)}%` : '0%';
+    : 'For example: "Class 8 Science, half-yearly on 20 December, chapters 5 to 10."';
+}
+
+// What the home screen says when nothing is happening: it always names the next thing to say.
+function homeIdleLine() {
+  if (state.home.settingUp) return 'Tap the mic and tell me only that';
+  return state.plan && state.plan.hasExam ? 'Tap and talk to me' : 'Tap the mic and tell me about your exam';
 }
 
 // The top of a lesson: which concept of today's list this is, and the language to answer in.
@@ -901,9 +910,9 @@ async function signOut() {
 // ---------- home: at-a-glance strip and the Continue card ----------
 
 async function renderHome() {
-  $('home-status').textContent = 'Tap and talk to me';
+  $('home-status').textContent = homeIdleLine();
   $('home-heard').textContent = '';
-  $('home-reply').hidden = true;
+  if (!state.home.settingUp) $('home-reply').hidden = true;
   await refreshPlan();
 }
 
@@ -912,9 +921,10 @@ async function renderHome() {
 // Today: start with the first item on today's plan.
 async function continueStudy() {
   if (state.plan && state.plan.hasExam === false) {
-    show('setup');
+    show('home');
     const line = 'First, tell me about your exam: your class, the subject, the date, and the chapters.';
-    $('setup-status').textContent = line;
+    $('home-reply').textContent = line;
+    $('home-reply').hidden = false;
     speak(line);
     return;
   }
@@ -1038,7 +1048,7 @@ function toggleMic(prefix, mic, start, stop) {
 
 // Exam details (class, subject, chapter numbers, date) are said in English, so Setup listens in Indian English.
 function speechLang(prefix) {
-  return prefix === 'setup' ? 'en-IN' : (LANG_CODES[state.language] || 'en-IN');
+  return hearsExamDetails(prefix) ? 'en-IN' : (LANG_CODES[state.language] || 'en-IN');
 }
 
 function listenWithPhoneSpeech(prefix, mic) {
@@ -1158,7 +1168,7 @@ async function transcribe(prefix, blob) {
   const mic = $(`${prefix}-mic`);
   const status = $(`${prefix}-status`);
   try {
-    const res = await fetch(`/api/transcribe?lang=${encodeURIComponent(prefix === 'setup' ? 'English' : state.language)}`, {
+    const res = await fetch(`/api/transcribe?lang=${encodeURIComponent(hearsExamDetails(prefix) ? 'English' : state.language)}`, {
       method: 'POST',
       headers: { 'content-type': blob.type || 'audio/webm' },
       body: blob,
@@ -1410,12 +1420,62 @@ document.addEventListener('change', (event) => {
 // in the home language, and takes the student where they need to go.
 const EXAM_DETAILS = /\b(class|grade|std|standard)\s*\d|\bchapters?\b|half.?yearly|quarterly|annual exam|\b\d{1,2}(st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}\b/i;
 
+// Class, date and chapters are said in English, so the app listens in English while an exam is being set up.
+function hearsExamDetails(prefix) {
+  return prefix === 'setup' || (prefix === 'home' && (state.home.settingUp || !(state.plan && state.plan.hasExam)));
+}
+
+// Sets up an exam by talking, on the home screen. Anything missing is asked for once, aloud; then the plan is read out.
+async function homeSetup(text) {
+  const status = $('home-status');
+  const mic = $('home-mic');
+  status.textContent = 'Reading your exam…';
+  mic.classList.add('busy');
+  try {
+    const res = await fetch('/api/exam-setup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text, known: state.setup.known || null, asked: state.setup.asked || '', language: state.language }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Request failed');
+    mic.classList.remove('busy');
+    const line = data.say || data.message || data.missing[0];
+    if (data.missing.length) {
+      state.setup.known = data.parsed;
+      state.setup.asked = line;
+      state.home.settingUp = true;
+    } else {
+      state.setup.known = null;
+      state.setup.asked = '';
+      state.home.settingUp = false;
+      if (data.saved) await loadChapter();
+    }
+    $('home-reply').textContent = line;
+    $('home-reply').hidden = false;
+    status.textContent = 'Listen…';
+    speak(line, 'English', () => {
+      status.textContent = data.saved ? 'Tap the mic and say "Start my lesson"' : homeIdleLine();
+    });
+  } catch (err) {
+    mic.classList.remove('busy');
+    status.textContent = 'I could not read that. Tap the mic and say it again.';
+  }
+}
+
 function goFromHome(go, topic, text) {
   if (go === 'lesson') return show('today');
   if (go === 'rapid') return show('rapid');
   if (go === 'recall') return show('recall');
   if (go === 'exam') return show('dashboard');
-  if (go === 'setup') return show('setup');
+  if (go === 'setup') {
+    // The app has just asked for the exam details; the next thing said is taken as those details.
+    state.home.settingUp = true;
+    state.setup.known = null;
+    state.setup.asked = '';
+    $('home-status').textContent = 'Tap the mic and tell me about your exam';
+    return null;
+  }
   if (go === 'ask') {
     show('ask');
     $('ask-heard').textContent = `You asked: "${text}"`;
@@ -1430,10 +1490,16 @@ async function routeHome(text) {
   const has = (...words) => words.some((w) => said.includes(w));
   const hasExam = Boolean(state.plan && state.plan.hasExam);
 
-  if (EXAM_DETAILS.test(text) && (!hasExam || has('exam', 'chapter'))) {
-    show('setup');
-    $('setup-heard').textContent = `You said: "${text}"`;
-    return submitSetup(text);
+  if (state.home.settingUp || (EXAM_DETAILS.test(text) && (!hasExam || has('exam', 'chapter')))) return homeSetup(text);
+  const wantsSetup = has('set up', 'setup', 'add an exam', 'add exam', 'new exam', 'change my exam', 'another exam');
+  if (wantsSetup || (!hasExam && has(' exam', 'study', 'lesson', 'test me', 'quiz'))) {
+    // A subject or a date already said is kept; the rest is asked for, one thing at a time.
+    if (!wantsSetup && /science|maths|math|social|english|tomorrow|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday/i.test(text)) return homeSetup(text);
+    const line = 'Tell me your class, your subject, the exam date, and the chapters.';
+    $('home-reply').textContent = line;
+    $('home-reply').hidden = false;
+    speak(line, 'English');
+    return goFromHome('setup', '', text);
   }
   // Short, clear requests do not need the model.
   if (said.trim().split(/\s+/).length <= 6) {
@@ -1464,7 +1530,7 @@ async function routeHome(text) {
     speak(data.say, data.lang, () => {
       if (!$('screen-home').classList.contains('active')) return;
       if (data.go && data.go !== 'none') return goFromHome(data.go, data.topic, text);
-      status.textContent = 'Tap and talk to me';
+      status.textContent = homeIdleLine();
       return null;
     });
   } catch (err) {

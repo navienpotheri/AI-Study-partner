@@ -499,3 +499,11 @@ header.top { position: relative; }
   .practice .tint-recall { background: #3a1f2e; }
   .practice .tint-rapid { background: #3a2a1a; }
 }
+
+/* Home v8: when the app has said something, its words show above a smaller mic */
+#screen-home .home-voice .caption:not([hidden]) ~ .mic-hero { width: 150px; height: 150px; font-size: 64px; margin: 14px 0 12px; }
+#screen-home .next-step[hidden], #setup-mic[hidden], #setup-form[hidden] { display: none; }
+.plan-summary { margin: 4px 0 14px; padding: 14px 16px; border-radius: 16px; background: #e7f7ee; color: var(--ink); font-size: 17px; line-height: 1.45; }
+@media (prefers-color-scheme: dark) { .plan-summary { background: #1a3a2a; } }
+.setup-how { margin-top: 14px; }
+#screen-setup .status:empty, #screen-setup .heard:empty { display: none; }
