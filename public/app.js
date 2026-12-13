@@ -756,15 +756,21 @@ function renderHomeHello(plan) {
   next.hidden = !plan.hasExam;
   next.dataset.go = plan.today.length ? 'today' : 'dashboard';
   next.innerHTML = plan.today.length ? "Start today's lesson &rarr;" : 'Done for today. Practise more &rarr;';
-  $('home-hints').textContent = plan.hasExam
-    ? 'Say "Start my lesson", "Test me", "What is friction?", or just tell me how your day went.'
-    : 'For example: "Class 8 Science, half-yearly on 20 December, chapters 5 to 10."';
+  // Until the first lesson has been opened, the only thing asked for is "Start my lesson". The other ideas come after.
+  $('home-hints').textContent = !plan.hasExam
+    ? 'For example: "Class 8 Science, half-yearly on 20 December, chapters 5 to 10."'
+    : lessonStarted(plan) ? 'Say "Start my lesson", "Test me", "What is friction?", or just tell me how your day went.' : '';
 }
 
 // What the home screen says when nothing is happening: it always names the next thing to say.
+function lessonStarted(plan) {
+  return Boolean((plan && plan.totals && plan.totals.learned > 0) || localStorage.getItem('studyPartnerLessonStarted'));
+}
+
 function homeIdleLine() {
   if (state.home.settingUp) return 'Tap the mic and tell me only that';
-  return state.plan && state.plan.hasExam ? 'Tap and talk to me' : 'Tap the mic and tell me about your exam';
+  if (!(state.plan && state.plan.hasExam)) return 'Tap the mic and tell me about your exam';
+  return lessonStarted(state.plan) ? 'Tap and talk to me' : 'Tap the mic and say "Start my lesson"';
 }
 
 // The top of a lesson: which concept of today's list this is, and the language to answer in.
@@ -924,6 +930,10 @@ async function renderHome() {
 
 // Today: start with the first item on today's plan.
 async function continueStudy() {
+  if (state.plan && state.plan.hasExam) {
+    localStorage.setItem('studyPartnerLessonStarted', '1');
+    renderHomeHello(state.plan);
+  }
   if (state.plan && state.plan.hasExam === false) {
     show('home');
     const line = 'First, tell me about your exam: your class, the subject, the date, and the chapters.';
@@ -1460,7 +1470,7 @@ async function homeSetup(text) {
     $('home-reply').hidden = Boolean(data.saved);
     status.textContent = 'Listen…';
     speak(line, 'English', () => {
-      status.textContent = data.saved ? 'Tap the mic and say "Start my lesson"' : homeIdleLine();
+      status.textContent = homeIdleLine();
     });
   } catch (err) {
     mic.classList.remove('busy');
