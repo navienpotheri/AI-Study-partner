@@ -938,7 +938,7 @@ async function continueStudy() {
     show('home');
     const line = 'First, tell me about your exam: your class, the subject, the date, and the chapters.';
     $('home-reply').textContent = line;
-    $('home-reply').hidden = false;
+    $('home-reply').hidden = true; // home is voice only: replies are spoken, not written
     speak(line);
     return;
   }
@@ -1467,7 +1467,7 @@ async function homeSetup(text) {
     }
     // The plan is only spoken. A question about something missing is also shown, so the student knows what to say.
     $('home-reply').textContent = data.saved ? '' : line;
-    $('home-reply').hidden = Boolean(data.saved);
+    $('home-reply').hidden = true;
     status.textContent = 'Listen…';
     speak(line, 'English', () => {
       status.textContent = homeIdleLine();
@@ -1512,7 +1512,7 @@ async function routeHome(text) {
     if (!wantsSetup && /science|maths|math|social|english|tomorrow|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday/i.test(text)) return homeSetup(text);
     const line = 'Tell me your class, your subject, the exam date, and the chapters.';
     $('home-reply').textContent = line;
-    $('home-reply').hidden = false;
+    $('home-reply').hidden = true; // home is voice only: replies are spoken, not written
     speak(line, 'English');
     return goFromHome('setup', '', text);
   }
@@ -1540,7 +1540,7 @@ async function routeHome(text) {
     history.push({ who: 'me', text }, { who: 'app', text: data.say });
     if (history.length > 8) history.splice(0, history.length - 8);
     $('home-reply').textContent = data.say;
-    $('home-reply').hidden = false;
+    $('home-reply').hidden = true; // home is voice only: replies are spoken, not written
     status.textContent = 'Listen…';
     speak(data.say, data.lang, () => {
       if (!$('screen-home').classList.contains('active')) return;
