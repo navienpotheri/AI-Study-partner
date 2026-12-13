@@ -527,7 +527,7 @@ async function sarvamSpeak(text, languageCode, speaker) {
   if (!res.ok) {
     const reason = await res.text().catch(() => '');
     console.error(`Sarvam voice failed with status ${res.status}: ${reason.slice(0, 300)}`);
-    throw new Error(`Sarvam voice failed with status ${res.status}`);
+    throw new Error(`Sarvam voice failed with status ${res.status}: ${reason.replace(/\s+/g, ' ').slice(0, 160)}`);
   }
   const data = await res.json();
   return Buffer.from((data.audios || []).join(''), 'base64');
@@ -1321,7 +1321,7 @@ async function handleApi(req, res, url) {
       res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' });
       return res.end(audio);
     } catch (err) {
-      return sendJson(res, 502, { error: 'Voice service unavailable.' });
+      return sendJson(res, 502, { error: 'Voice service unavailable.', detail: String(err.message || '').slice(0, 220) });
     }
   }
 
