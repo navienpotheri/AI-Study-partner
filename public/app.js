@@ -370,8 +370,12 @@ async function submitAnswer(prefix, text) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Request failed');
     status.textContent = '';
-    if (prefix === 'explain') renderExplain(data);
-    else renderRecall(data);
+    if (prefix === 'explain') {
+      await (state.explain.ack || Promise.resolve()); // lets "Okay, let me check." finish
+      state.explain.ack = null;
+      if (state.explain.conceptId !== conceptId) return;
+      renderExplain(data);
+    } else renderRecall(data);
   } catch (err) {
     status.textContent = `Something went wrong: ${err.message}`;
   }
@@ -380,6 +384,20 @@ async function submitAnswer(prefix, text) {
 // Explain is a spoken exam. The app teaches, asks one exam question, and the student answers aloud.
 // The app then says the marks, what was missing, and the model answer. The screen shows only the question and the score.
 // An answer below full marks gets one more attempt; then the session moves to the next item in today's plan.
+// Lines the app says after an answer. They are fixed, so they are voiced ahead and play with no wait.
+const CHECKING_LINE = 'Okay, let me check.';
+const TRY_AGAIN_LINE = 'Now answer once more.';
+const marksLine = (marks, max) => `${marks} out of ${max}.`;
+const modelAnswerLine = (answer) => `The model answer is: ${answer}`;
+
+// Said the moment the student stops speaking, so there is no silence while the answer is being marked.
+function sayChecking() {
+  state.explain.ack = new Promise((resolve) => {
+    speak(CHECKING_LINE, 'English', resolve);
+    setTimeout(resolve, 2200);
+  });
+}
+
 function renderExplain(result) {
   const ex = state.explain;
   const home = result.source === 'claude' ? state.language : 'English';
@@ -408,13 +426,17 @@ function renderExplain(result) {
   if (result.citation) addLog('note', `Based on: ${result.citation.concept}, ${result.citation.source}`);
 
   const closing = !finished
-    ? 'Now answer once more.'
+    ? TRY_AGAIN_LINE
     : next ? `Next: ${next.name}.` : "That completes today's lesson.";
   const parts = [
-    { text: `${result.marks} out of ${result.maxMarks}. ${result.feedback} ${maybe}`.trim(), language: home },
+    { text: marksLine(result.marks, result.maxMarks), language: 'English' },
+    { text: `${result.feedback} ${maybe}`.trim(), language: home },
     // With full marks the student has just said the model answer, so it is not repeated.
-    { text: full ? closing : `The model answer is: ${result.modelAnswer} ${closing}`, language: 'English' },
-  ];
+    ...(full ? [] : [{ text: modelAnswerLine(result.modelAnswer), language: 'English' }]),
+    { text: closing, language: 'English' },
+  ].filter((p) => p.text);
+  // Every line is asked for now, so each one is ready by the time the one before it ends.
+  parts.forEach((p) => prepareSpeech(p.text, p.language));
   ex.lastSaid = { parts };
   const conceptId = ex.conceptId;
   $('explain-status').textContent = 'Listen to your marks…';
@@ -1181,6 +1203,7 @@ function attachSarvamPushToTalk(prefix) {
 async function transcribe(prefix, blob) {
   const mic = $(`${prefix}-mic`);
   const status = $(`${prefix}-status`);
+  if (prefix === 'explain' && state.tts === 'sarvam') sayChecking();
   try {
     const res = await fetch(`/api/transcribe?lang=${encodeURIComponent(hearsExamDetails(prefix) ? 'English' : state.language)}`, {
       method: 'POST',
@@ -1277,7 +1300,12 @@ function prepareLesson(conceptId) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Could not load');
       if (data.say) prepareSpeech(data.say, data.lang);
-      if (data.question) prepareSpeech(questionLine(data.question), 'English');
+      if (data.question) {
+        prepareSpeech(questionLine(data.question), 'English');
+        for (let m = 0; m <= data.question.marks; m += 1) prepareSpeech(marksLine(m, data.question.marks), 'English');
+      }
+      if (data.modelAnswer) prepareSpeech(modelAnswerLine(data.modelAnswer), 'English');
+      [CHECKING_LINE, TRY_AGAIN_LINE].forEach((line) => prepareSpeech(line, 'English'));
       return data;
     });
   preparedLessons.set(key, lesson);

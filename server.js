@@ -437,9 +437,8 @@ async function claudeGradeExplain(concept, answer, language) {
     `"feedback" is ONE sentence in clear, correct, standard spoken ${language}, in ${language} script, the way a good teacher speaks in class: ` +
     'speak directly to the student as "you" (never "the student"); say which point was correct and which point is missing or wrong; if nothing is missing, say that every point is correct. ' +
     'No slang, no fillers, no pet names, no exclamations, no numbers. Keep every science word in English letters, exactly as in the exam (force, push, pull): never translate a science word. ' +
-    '"modelAnswer" is the answer that earns full marks: two short English sentences, in textbook wording, using every marking point. ' +
-    'Both will be read aloud, so use no symbols. ' +
-    `Reply ONLY with JSON: {"marks":0-${question.marks},"feedback":"...","modelAnswer":"..."}.`;
+    'Keep "feedback" short, under twenty words. It will be read aloud, so use no symbols. ' +
+    `Reply ONLY with JSON, marks first: {"marks":0-${question.marks},"feedback":"..."}.`;
   const user =
     `Question: ${question.text} (${question.marks} marks)\n` +
     `Marking points: ${concept.keyTerms.join('; ')}\n` +
@@ -447,14 +446,15 @@ async function claudeGradeExplain(concept, answer, language) {
     (concept.misconceptions.length ? `Common mistakes: ${concept.misconceptions.map((m) => m.correction).join(' | ')}\n` : '') +
     `Student's answer: """${answer}"""`;
   // Indian scripts take many tokens, so allow room.
-  const result = await claudeJson(system, user, 1200);
+  const result = await claudeJson(system, user, 500);
   const marks = Math.max(0, Math.min(question.marks, Math.round(Number(result.marks) || 0)));
   return {
     marks,
     maxMarks: question.marks,
     score: clampScore((marks / question.marks) * 100),
     feedback: String(result.feedback || '').slice(0, 400),
-    modelAnswer: String(result.modelAnswer || concept.definition).slice(0, 400),
+    // The model answer is the textbook definition: the same every time, so the app can have it voiced before the marks arrive.
+    modelAnswer: String(concept.definition).slice(0, 400),
     source: 'claude',
   };
 }
@@ -1372,7 +1372,7 @@ async function handleApi(req, res, url) {
     const question = examQuestion(concept);
     // A concept already answered well is not taught again: the question comes straight away.
     const taught = learned ? { say: '', lang: 'English' } : await teachText(concept, language);
-    return sendJson(res, 200, { ...taught, learned, question, source: taught.lang === 'English' ? 'demo' : 'claude' });
+    return sendJson(res, 200, { ...taught, learned, question, modelAnswer: String(concept.definition).slice(0, 400), source: taught.lang === 'English' ? 'demo' : 'claude' });
   }
 
   // The home mic: the student says anything; the app answers aloud and says where to go next.
