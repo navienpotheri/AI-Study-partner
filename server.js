@@ -912,8 +912,9 @@ function planSummary(plan) {
   const left = plan.totals.total - plan.totals.learned;
   const todayNames = plan.today.filter((t) => t.kind === 'learn').slice(0, 3).map((t) => t.name).join(', ');
   return (
-    `Your ${first.subject} exam is in ${first.daysLeft} days. ` +
-    `There are ${left} concepts left to learn. That is ${plan.quota} a day. ` +
+    `You have ${first.daysLeft} day${first.daysLeft === 1 ? '' : 's'} to your ${first.subject} exam, and ${left} concept${left === 1 ? '' : 's'} to learn. ` +
+    `We will do ${plan.quota} a day` +
+    (first.revisionDays ? ` and keep the last ${first.revisionDays} day${first.revisionDays === 1 ? '' : 's'} for revision. ` : '. ') +
     (plan.heavy ? 'That is a heavy plan, so start today. ' : '') +
     (todayNames ? `Today we start with ${todayNames}.` : 'You are done for today.')
   );

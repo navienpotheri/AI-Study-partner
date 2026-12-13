@@ -15,7 +15,7 @@
   <main>
     <!-- Sign in: its own page, shown first -->
     <section id="screen-signin" class="screen">
-      <h2>Sign in</h2>
+      <h2>Let's get you ready for your exam</h2>
       <p id="signin-intro" class="muted">We'll email you a link. Tap it to start studying. No password.</p>
       <form id="signin-form" class="signin-form">
         <input id="signin-name" type="text" placeholder="First name" autocomplete="given-name">
@@ -27,13 +27,23 @@
 
     <!-- Home: four ways to study, then the next concept -->
     <section id="screen-home" class="screen active">
+      <div class="home-hello">
+        <p id="home-greet" class="greet">Welcome.</p>
+        <p id="home-exam" class="home-exam"></p>
+      </div>
+      <button class="lesson-hero tint-exam" data-go="today">
+        <span class="ico" aria-hidden="true">&#128214;</span>
+        <span class="name">Start today's lesson</span>
+        <span class="sub">Today's items from your plan</span>
+        <span class="bar" aria-hidden="true"><i id="home-bar"></i></span>
+        <span id="home-progress" class="prog"></span>
+      </button>
+      <p class="more-label">Practise more</p>
       <div class="cards">
-        <button class="card-btn tint-explain" data-go="explain"><span class="ico" aria-hidden="true">&#127897;</span><span class="name">Explain</span><span class="sub">Say it in your own words</span></button>
         <button class="card-btn tint-recall" data-go="recall"><span class="ico" aria-hidden="true">&#129504;</span><span class="name">Recall</span><span class="sub">Say it from memory</span></button>
         <button class="card-btn tint-rapid" data-go="rapid"><span class="ico" aria-hidden="true">&#9889;</span><span class="name">Rapid-fire test</span><span class="sub">Quick questions, weakest first</span></button>
-        <button class="card-btn tint-exam" data-go="today"><span class="ico" aria-hidden="true">&#128214;</span><span class="name">Today's lesson</span><span class="sub">Today's items from your plan</span></button>
       </div>
-      <button class="ask-bar" data-go="ask"><span aria-hidden="true">&#128269;</span> <strong>Ask anything</strong> <small>Say a concept, hear it explained</small></button>
+      <button class="ask-bar" data-go="ask"><span aria-hidden="true">&#128269;</span> <strong>Stuck on something?</strong> <small>Ask me</small></button>
     </section>
 
     <!-- Ask anything: the student names any concept by voice and hears it explained -->
@@ -60,13 +70,17 @@
       <div class="ex-top">
         <button class="back" data-go="home">&larr; Back</button>
         <span class="concept-tag" id="hero-name">Cell</span>
+        <span class="lang-chip" id="explain-lang"></span>
       </div>
+      <p class="lesson-step" id="explain-step"></p>
+      <span class="bar" aria-hidden="true"><i id="explain-bar"></i></span>
       <div class="chips" id="explain-chips"></div>
       <p id="explain-question" class="exam-q" hidden></p>
 
       <div class="voice-stage">
         <p id="explain-caption" class="caption"></p>
         <p id="explain-score" class="score-big" hidden></p>
+        <p id="explain-feedback" class="feedback" hidden></p>
         <button id="explain-replay" class="link" type="button">&#128266; Hear it again</button>
         <button id="explain-mic" class="mic-hero" type="button" aria-label="Tap to speak">&#127897;</button>
         <p class="status" id="explain-status">Tap the mic to answer</p>

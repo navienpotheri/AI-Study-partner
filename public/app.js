@@ -388,6 +388,9 @@ function renderExplain(result) {
   $('explain-score').innerHTML = `${result.marks}<small>/${result.maxMarks}</small>`;
   $('explain-score').hidden = false;
   ex.scoreOnScreen = true;
+  const verdict = full ? 'That is exam-ready.' : result.marks > 0 ? 'Nearly there.' : 'Not yet.';
+  $('explain-feedback').textContent = `${verdict} ${result.feedback || ''}`.trim();
+  $('explain-feedback').hidden = false;
   addLog('app', `${result.marks} out of ${result.maxMarks} marks. ${result.feedback}`);
   addLog('app', `Model answer: ${result.modelAnswer}`);
   if (result.citation) addLog('note', `Based on: ${result.citation.concept}, ${result.citation.source}`);
@@ -402,7 +405,7 @@ function renderExplain(result) {
   ];
   ex.lastSaid = { parts };
   const conceptId = ex.conceptId;
-  $('explain-status').textContent = 'Speaking…';
+  $('explain-status').textContent = 'Listen to your marks…';
   speakParts(parts, () => {
     if (ex.conceptId !== conceptId) return;
     if (next) {
@@ -411,7 +414,7 @@ function renderExplain(result) {
       renderChips('explain');
       return;
     }
-    $('explain-status').textContent = finished ? "That completes today's lesson." : 'Memorise it. Tap the mic when you are ready to answer again.';
+    $('explain-status').textContent = finished ? "That completes today's lesson. Well done." : 'Read the answer once more. Tap the mic when you are ready to try again.';
   });
 }
 
@@ -430,7 +433,7 @@ function appSay(text, language, then, options = {}) {
   state.explain.teachingOnScreen = Boolean(options.teaching);
   $('explain-caption').textContent = text;
   addLog('app', options.teaching ? 'I explained the concept aloud.' : text);
-  $('explain-status').textContent = 'Speaking…';
+  $('explain-status').textContent = options.teaching ? "Listen first. I'll ask you after." : 'Listen…';
   speak(text, language, () => {
     $('explain-status').textContent = 'Your turn. Tap the mic.';
     if (!options.teaching) hideTeaching();
@@ -444,6 +447,7 @@ function hideTeaching() {
   if (ex.scoreOnScreen) {
     ex.scoreOnScreen = false;
     $('explain-score').hidden = true;
+    $('explain-feedback').hidden = true;
   }
   if (!ex.teachingOnScreen) return;
   ex.teachingOnScreen = false;
@@ -471,10 +475,10 @@ function askQuestion() {
   const text = questionLine(q);
   state.explain.lastSaid = { parts: [{ text, language: 'English' }] };
   addLog('app', `Question (${q.marks} marks): ${q.text}`);
-  $('explain-status').textContent = 'Speaking…';
+  $('explain-status').textContent = 'Here is your question…';
   speak(text, 'English', () => {
     $('explain-status').textContent = state.explain.teachingOnScreen
-      ? 'Take your time to memorise it. Tap the mic when you are ready.'
+      ? 'Read it once more if you like. Tap the mic when you can say it without looking.'
       : 'Your turn. Tap the mic and answer.';
   });
 }
@@ -578,7 +582,7 @@ function insertExamScreen() {
         <button id="lang-save" type="button">Save</button>
         </div>
       </div>
-      <p class="prompt">Tell me about your exam. For example: "Class 8 science half-yearly exam on 28 December, chapters 5 to 10." You can add more than one exam.</p>
+      <p class="prompt"><strong>Tell me about your exam.</strong> For example: "Class 8 Science, half-yearly on 20 December, chapters 5 to 10." You can add more than one exam.</p>
       <button id="setup-mic" class="mic" aria-label="Hold to speak">&#127897;</button>
       <p class="status" id="setup-status"></p>
       <p class="heard" id="setup-heard"></p>
@@ -676,10 +680,12 @@ function renderPlanViews() {
   const review = plan.today.length - learn;
   const todaySub = document.querySelector('.tint-exam .sub');
   if (todaySub) {
-    todaySub.textContent = plan.today.length
-      ? `${learn} to learn, ${review} to review`
+    const count = plan.today.length;
+    todaySub.textContent = count
+      ? `${count} concept${count === 1 ? '' : 's'}, about ${Math.max(5, count * 3)} minutes${review ? ` · ${review} to review` : ''}`
       : 'Done for today. Well done.';
   }
+  renderHomeHello(plan);
   const box = document.getElementById('setup-plan');
   if (!box) return;
   const examRows = plan.exams.map((e) => `
@@ -705,6 +711,33 @@ function renderPlanViews() {
       <p class="note">The plan updates every day. If you miss a day, the rest is spread over the days left.</p>
       <button class="primary" data-go="today">Start today</button>
     </div>`;
+}
+
+const GREETINGS = { Hindi: 'Namaste', Tamil: 'Vanakkam', Telugu: 'Namaskaram', Kannada: 'Namaskara', Malayalam: 'Namaskaram' };
+const NATIVE_NAMES = { Hindi: 'हिन्दी', Tamil: 'தமிழ்', Telugu: 'తెలుగు', Kannada: 'ಕನ್ನಡ', Malayalam: 'മലയാളം' };
+
+// The top of the home screen: a greeting, the days left, and how much of the syllabus is done.
+function renderHomeHello(plan) {
+  const greet = $('home-greet');
+  if (!greet) return;
+  const hello = GREETINGS[state.language] || 'Welcome';
+  greet.textContent = state.name ? `${hello}, ${state.name}.` : `${hello}.`;
+  const exam = plan.hasExam && plan.exams && plan.exams[0];
+  $('home-exam').textContent = exam
+    ? `${exam.daysLeft} day${exam.daysLeft === 1 ? '' : 's'} to your ${exam.subject} exam.`
+    : 'Set up your exam to get a daily plan.';
+  const totals = plan.totals || { learned: 0, total: 0 };
+  $('home-progress').textContent = totals.total ? `${totals.learned} of ${totals.total} concepts done` : '';
+  $('home-bar').style.width = totals.total ? `${Math.round((totals.learned / totals.total) * 100)}%` : '0%';
+}
+
+// The top of a lesson: which concept of today's list this is, and the language to answer in.
+function renderLessonStep(conceptId) {
+  const list = chipConcepts();
+  const at = list.findIndex((c) => c.id === conceptId);
+  $('explain-step').textContent = at >= 0 ? `Concept ${at + 1} of ${list.length} today` : '';
+  $('explain-bar').style.width = at >= 0 ? `${Math.round(((at + 1) / list.length) * 100)}%` : '0%';
+  $('explain-lang').textContent = NATIVE_NAMES[state.language] || state.language;
 }
 
 document.addEventListener('click', async (event) => {
@@ -786,6 +819,7 @@ async function setupAuth() {
   if (hasSession && !me.signedIn) localStorage.removeItem('studyPartnerSession');
   if (me.signedIn) {
     $('auth').innerHTML = `<p>Signed in as <strong>${escapeHtml(me.name)}</strong></p><button id="signout" class="link">Sign out</button>`;
+    state.name = me.name;
     $('signout').addEventListener('click', signOut);
     show('home');
     return;
@@ -903,7 +937,7 @@ async function submitRapid(text) {
   const q = r.queue[r.index];
   if (!q) return;
   const status = $('rapid-status');
-  status.textContent = 'Checking…';
+  status.textContent = 'Checking your answer…';
   try {
     const res = await fetch('/api/recall', {
       method: 'POST',
@@ -1044,7 +1078,7 @@ function listenWithPhoneSpeech(prefix, mic) {
   // Never listen for more than 40 seconds.
   setTimeout(() => { if (!done && !stopping && stopFallback) stopFallback(); }, 40000);
   mic.classList.add('listening');
-  status.textContent = 'Listening… tap the mic again when you finish.';
+  status.textContent = "I'm listening. Tap the mic again when you finish.";
   try { listen(); } catch (err) { errored = 'The microphone did not work. Try again, or type below.'; finish(); }
 }
 
@@ -1070,7 +1104,7 @@ function attachSarvamPushToTalk(prefix) {
       // Sarvam accepts at most 30 seconds per recording, so stop at 25 and keep the answer short.
       setTimeout(() => { if (recorder && recorder.state === 'recording') stop(); }, 25000);
       mic.classList.add('listening');
-      $(`${prefix}-status`).textContent = 'Listening… tap the mic again when you finish.';
+      $(`${prefix}-status`).textContent = "I'm listening. Tap the mic again when you finish.";
     } catch (err) {
       $(`${prefix}-status`).textContent = 'The microphone is blocked. Please type your answer.';
     }
@@ -1215,7 +1249,9 @@ async function showLearnFirst(conceptId) {
   $('explain-question').hidden = true;
   $('explain-score').hidden = true;
   $('explain-caption').textContent = '';
-  $('explain-status').textContent = 'Getting your lesson ready…';
+  $('explain-status').textContent = `One moment, opening ${conceptName(conceptId)}…`;
+  $('explain-feedback').hidden = true;
+  renderLessonStep(conceptId);
   try {
     const data = await prepareLesson(conceptId);
     preparedLessons.delete(`${conceptId}|${state.language}`);
@@ -1233,7 +1269,7 @@ async function showLearnFirst(conceptId) {
 $('explain-replay').addEventListener('click', () => {
   const last = state.explain.lastSaid;
   if (!last) return;
-  $('explain-status').textContent = 'Speaking…';
+  $('explain-status').textContent = 'Listen…';
   speakParts(last.parts, () => { $('explain-status').textContent = 'Your turn. Tap the mic.'; });
 });
 $('explain-show-text').addEventListener('click', () => {
@@ -1340,7 +1376,7 @@ async function submitAsk(text) {
     state.ask.conceptId = data.found ? data.conceptId : null;
     state.ask.name = data.found ? data.name : '';
     $('ask-practise').hidden = !data.found;
-    status.textContent = 'Speaking…';
+    status.textContent = 'Listen…';
     speak(data.say, data.lang, () => { status.textContent = 'Tap the mic to ask about another concept'; });
   } catch (err) {
     status.textContent = `Something went wrong: ${err.message}`;
