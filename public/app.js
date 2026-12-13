@@ -749,7 +749,7 @@ function renderHomeHello(plan) {
   const exam = plan.hasExam && plan.exams && plan.exams[0];
   const totals = plan.totals || { learned: 0, total: 0 };
   $('home-exam').textContent = exam
-    ? `${exam.daysLeft} day${exam.daysLeft === 1 ? '' : 's'} to your ${exam.subject} exam · ${totals.learned} of ${totals.total} concepts done`
+    ? '' // the days left and the count are on My exam, and are spoken; home stays clear
     : "Let's set up your exam first.";
   // "Start today's lesson" lives here and nowhere else. Before an exam is set up there is no button: the mic is the setup.
   const next = $('home-next');
