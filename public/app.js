@@ -387,6 +387,7 @@ async function submitAnswer(prefix, text) {
 // Lines the app says after an answer. They are fixed, so they are voiced ahead and play with no wait.
 const CHECKING_LINE = 'Okay, let me check.';
 const TRY_AGAIN_LINE = 'Now answer once more.';
+const FULL_MARKS_LINE = 'Every point is correct. Well done.';
 const marksLine = (marks, max) => `${marks} out of ${max}.`;
 const modelAnswerLine = (answer) => `The model answer is: ${answer}`;
 
@@ -421,22 +422,40 @@ function renderExplain(result) {
   const verdict = full ? 'That is exam-ready.' : result.marks > 0 ? 'Nearly there.' : 'Not yet.';
   $('explain-feedback').textContent = `${verdict} ${result.feedback || ''}`.trim();
   $('explain-feedback').hidden = false;
-  addLog('app', `${result.marks} out of ${result.maxMarks} marks. ${result.feedback}`);
+  // The marks arrive first. The feedback sentence follows, and is voiced as soon as it lands.
+  const shownFor = ex.conceptId;
+  const feedback = (result.feedbackKey
+    ? fetch(`/api/explain-feedback?key=${encodeURIComponent(result.feedbackKey)}`).then((r) => r.json()).then((d) => d.feedback || '', () => '')
+    : Promise.resolve(result.feedback || '')
+  ).then((line) => {
+    const said = `${line} ${maybe}`.trim();
+    if (said && !full) prepareSpeech(said, home);
+    if (ex.conceptId === shownFor && ex.scoreOnScreen) $('explain-feedback').textContent = `${verdict} ${line}`.trim();
+    addLog('app', `${result.marks} out of ${result.maxMarks} marks. ${line}`);
+    return said;
+  });
   addLog('app', `Model answer: ${result.modelAnswer}`);
   if (result.citation) addLog('note', `Based on: ${result.citation.concept}, ${result.citation.source}`);
 
   const closing = !finished
     ? TRY_AGAIN_LINE
     : next ? `Next: ${next.name}.` : "That completes today's lesson.";
-  const parts = [
-    { text: marksLine(result.marks, result.maxMarks), language: 'English' },
-    { text: `${result.feedback} ${maybe}`.trim(), language: home },
-    // With full marks the student has just said the model answer, so it is not repeated.
-    ...(full ? [] : [{ text: modelAnswerLine(result.modelAnswer), language: 'English' }]),
-    { text: closing, language: 'English' },
-  ].filter((p) => p.text);
+  // The order keeps the voice going: the marks, then the model answer (both voiced ahead), and by then the feedback is ready.
+  // With full marks the student has just said the model answer, so it is not repeated, and a ready line is used.
+  const parts = full
+    ? [
+        { text: marksLine(result.marks, result.maxMarks), language: 'English' },
+        { text: FULL_MARKS_LINE, language: 'English' },
+        { text: closing, language: 'English' },
+      ]
+    : [
+        { text: marksLine(result.marks, result.maxMarks), language: 'English' },
+        { text: modelAnswerLine(result.modelAnswer), language: 'English' },
+        { wait: feedback, language: home },
+        { text: closing, language: 'English' },
+      ];
   // Every line is asked for now, so each one is ready by the time the one before it ends.
-  parts.forEach((p) => prepareSpeech(p.text, p.language));
+  parts.forEach((p) => { if (p.text) prepareSpeech(p.text, p.language); });
   ex.lastSaid = { parts };
   const conceptId = ex.conceptId;
   $('explain-status').textContent = 'Listen to your marks…';
@@ -453,10 +472,18 @@ function renderExplain(result) {
 }
 
 // Says several lines one after another; each may be in a different language.
-function speakParts(parts, done) {
+async function speakParts(parts, done) {
   const [first, ...rest] = parts;
   if (!first) return done && done();
-  speak(first.text, first.language, () => speakParts(rest, done));
+  if (first.wait) {
+    // A line that is still being written: wait for it, unless something else has started speaking meanwhile.
+    const turn = speakTurn;
+    first.text = await Promise.race([first.wait, new Promise((r) => setTimeout(() => r(''), 6000))]);
+    delete first.wait;
+    if (turn !== speakTurn) return null;
+  }
+  if (!first.text) return speakParts(rest, done);
+  return speak(first.text, first.language, () => speakParts(rest, done));
 }
 
 // Says a line aloud, shows it as a short caption, and keeps it in the conversation.
@@ -1305,7 +1332,7 @@ function prepareLesson(conceptId) {
         for (let m = 0; m <= data.question.marks; m += 1) prepareSpeech(marksLine(m, data.question.marks), 'English');
       }
       if (data.modelAnswer) prepareSpeech(modelAnswerLine(data.modelAnswer), 'English');
-      [CHECKING_LINE, TRY_AGAIN_LINE].forEach((line) => prepareSpeech(line, 'English'));
+      [CHECKING_LINE, TRY_AGAIN_LINE, FULL_MARKS_LINE].forEach((line) => prepareSpeech(line, 'English'));
       return data;
     });
   preparedLessons.set(key, lesson);

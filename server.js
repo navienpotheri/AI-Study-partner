@@ -427,7 +427,42 @@ async function claudeJson(system, user, maxTokens = 500) {
   return JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
 }
 
-async function claudeGradeExplain(concept, answer, language) {
+// The same request, read as it is written. onText gets everything written so far, so the first fact can be used early.
+async function claudeStream(system, user, maxTokens, onText) {
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': API_KEY, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, system, stream: true, messages: [{ role: 'user', content: user }] }),
+  });
+  if (!res.ok) throw new Error(`Claude request failed with status ${res.status}`);
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let text = '';
+  for await (const chunk of res.body) {
+    buffer += decoder.decode(chunk, { stream: true });
+    let end = buffer.indexOf('\n');
+    while (end !== -1) {
+      const line = buffer.slice(0, end).trim();
+      buffer = buffer.slice(end + 1);
+      if (line.startsWith('data:')) {
+        try {
+          const event = JSON.parse(line.slice(5));
+          if (event.type === 'content_block_delta' && event.delta && event.delta.text) {
+            text += event.delta.text;
+            onText(text);
+          }
+        } catch (err) { /* a line that is not JSON is skipped */ }
+      }
+      end = buffer.indexOf('\n');
+    }
+  }
+  return text;
+}
+
+// Feedback sentences still being written, kept for a minute so the app can collect them after the marks.
+const pendingFeedback = new Map();
+
+async function claudeGradeExplain(concept, answer, language, onMarks) {
   const question = examQuestion(concept);
   const system =
     'You are an experienced science teacher marking a spoken answer, to prepare an Indian government school student for the Class 8 Science exam. ' +
@@ -446,7 +481,17 @@ async function claudeGradeExplain(concept, answer, language) {
     (concept.misconceptions.length ? `Common mistakes: ${concept.misconceptions.map((m) => m.correction).join(' | ')}\n` : '') +
     `Student's answer: """${answer}"""`;
   // Indian scripts take many tokens, so allow room.
-  const result = await claudeJson(system, user, 1200);
+  // The marks are written first, and passed on the moment they appear; the feedback sentence follows.
+  let told = false;
+  const written = await claudeStream(system, user, 1200, (soFar) => {
+    if (told || typeof onMarks !== 'function') return;
+    const found = /"marks"\s*:\s*(\d)/.exec(soFar);
+    if (found) {
+      told = true;
+      onMarks(Math.max(0, Math.min(question.marks, Number(found[1]))));
+    }
+  });
+  const result = JSON.parse(written.slice(written.indexOf('{'), written.lastIndexOf('}') + 1));
   const marks = Math.max(0, Math.min(question.marks, Math.round(Number(result.marks) || 0)));
   return {
     marks,
@@ -1301,11 +1346,30 @@ async function handleApi(req, res, url) {
     const language = LANGUAGES.includes(body.language) ? body.language : 'Hindi';
     let result;
     if (API_KEY) {
-      try {
-        result = await claudeGradeExplain(concept, answer, language, String(body.followUp || '').slice(0, 300));
-      } catch (err) {
+      let tellMarks;
+      const early = new Promise((resolve) => { tellMarks = resolve; });
+      const full = claudeGradeExplain(concept, answer, language, tellMarks).catch((err) => {
         console.error(err.message);
-        result = { ...demoGradeExplain(concept, answer), source: 'demo-fallback', fallbackReason: String(err.message || '').slice(0, 160) };
+        return { ...demoGradeExplain(concept, answer), source: 'demo-fallback', fallbackReason: String(err.message || '').slice(0, 160) };
+      });
+      const first = await Promise.race([early.then((marks) => ({ earlyMarks: marks })), full]);
+      if (first.earlyMarks === undefined) {
+        result = first;
+      } else {
+        // The marks are known: answer now, and let the app collect the feedback sentence when it is written.
+        const question = examQuestion(concept);
+        const key = require('crypto').randomUUID();
+        pendingFeedback.set(key, full);
+        setTimeout(() => pendingFeedback.delete(key), 60000);
+        result = {
+          marks: first.earlyMarks,
+          maxMarks: question.marks,
+          score: clampScore((first.earlyMarks / question.marks) * 100),
+          feedback: '',
+          feedbackKey: key,
+          modelAnswer: String(concept.definition).slice(0, 400),
+          source: 'claude',
+        };
       }
     } else {
       result = demoGradeExplain(concept, answer);
@@ -1359,6 +1423,14 @@ async function handleApi(req, res, url) {
     } catch (err) {
       return sendJson(res, 502, { error: 'Voice service unavailable.', detail: String(err.message || '').slice(0, 220) });
     }
+  }
+
+  // The feedback sentence for an answer whose marks were already sent.
+  if (req.method === 'GET' && url.pathname === '/api/explain-feedback') {
+    const waiting = pendingFeedback.get(String(url.searchParams.get('key') || ''));
+    if (!waiting) return sendJson(res, 404, { error: 'No feedback is waiting' });
+    const done = await waiting;
+    return sendJson(res, 200, { feedback: String(done.feedback || '') });
   }
 
   // Learn first: the app explains the concept aloud before the student explains it back.
