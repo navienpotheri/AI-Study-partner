@@ -446,7 +446,7 @@ async function claudeGradeExplain(concept, answer, language) {
     (concept.misconceptions.length ? `Common mistakes: ${concept.misconceptions.map((m) => m.correction).join(' | ')}\n` : '') +
     `Student's answer: """${answer}"""`;
   // Indian scripts take many tokens, so allow room.
-  const result = await claudeJson(system, user, 500);
+  const result = await claudeJson(system, user, 1200);
   const marks = Math.max(0, Math.min(question.marks, Math.round(Number(result.marks) || 0)));
   return {
     marks,
@@ -1305,7 +1305,7 @@ async function handleApi(req, res, url) {
         result = await claudeGradeExplain(concept, answer, language, String(body.followUp || '').slice(0, 300));
       } catch (err) {
         console.error(err.message);
-        result = { ...demoGradeExplain(concept, answer), source: 'demo-fallback' };
+        result = { ...demoGradeExplain(concept, answer), source: 'demo-fallback', fallbackReason: String(err.message || '').slice(0, 160) };
       }
     } else {
       result = demoGradeExplain(concept, answer);
