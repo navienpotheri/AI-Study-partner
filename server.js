@@ -479,6 +479,11 @@ async function claudeGradeRecall(concept, answer, language) {
 
 // ---------- Sarvam speech-to-text (needs SARVAM_API_KEY) ----------
 
+// When the voice service says it has no credits, the app uses the phone's own voice and listening for a few minutes, then tries again.
+let sarvamOutUntil = 0;
+const sarvamReady = () => Boolean(SARVAM_KEY) && Date.now() > sarvamOutUntil;
+const noteSarvamStatus = (status) => { if (status === 402 || status === 429) sarvamOutUntil = Date.now() + 3 * 60 * 1000; };
+
 async function sarvamTranscribe(audio, contentType, languageCode) {
   // iPhones record MP4 audio, so the file name must match the real format, or Sarvam rejects it.
   const type = String(contentType || 'audio/webm').split(';')[0].trim();
@@ -494,6 +499,7 @@ async function sarvamTranscribe(audio, contentType, languageCode) {
     body: form,
   });
   if (!res.ok) {
+    noteSarvamStatus(res.status);
     // Log Sarvam's reason (never the key) so the logs show what to fix.
     const reason = await res.text().catch(() => '');
     console.error(`Sarvam request failed with status ${res.status}: ${reason.slice(0, 300)}`);
@@ -525,6 +531,7 @@ async function sarvamSpeak(text, languageCode, speaker) {
     }),
   });
   if (!res.ok) {
+    noteSarvamStatus(res.status);
     const reason = await res.text().catch(() => '');
     console.error(`Sarvam voice failed with status ${res.status}: ${reason.slice(0, 300)}`);
     throw new Error(`Sarvam voice failed with status ${res.status}: ${reason.replace(/\s+/g, ' ').slice(0, 160)}`);
@@ -532,6 +539,14 @@ async function sarvamSpeak(text, languageCode, speaker) {
   const data = await res.json();
   return Buffer.from((data.audios || []).join(''), 'base64');
 }
+
+// A two-word request that shows whether the voice service has credits. It runs at start-up and when a pause ends.
+function probeSarvam() {
+  if (!SARVAM_KEY) return;
+  sarvamOutUntil = Date.now() + 20 * 1000;
+  sarvamSpeak('Hello there.', 'en-IN', '').then(() => { sarvamOutUntil = 0; }, () => { if (sarvamOutUntil < Date.now() + 60 * 1000) sarvamOutUntil = 0; }); // a refusal for no credits has already set the longer pause
+}
+probeSarvam();
 
 // Speech already made is kept in memory, so the same sentence is never voiced twice.
 // A request in progress is shared too: a lesson prepared ahead and the lesson itself use one call.
@@ -612,7 +627,7 @@ function splitSentences(text) {
 function warmLessons(concepts, language, voiced = 1) {
   concepts.forEach((concept, i) => {
     teachText(concept, language).then((t) => {
-      if (i >= voiced || !SARVAM_KEY) return;
+      if (i >= voiced || !sarvamReady()) return;
       const code = LANG_CODES[t.lang] || 'en-IN';
       splitSentences(t.say).forEach((s) => cachedSpeech(s.slice(0, 700), code, '').catch(() => {}));
     }).catch(() => {});
@@ -1154,11 +1169,13 @@ async function handleApi(req, res, url) {
   const studentId = studentIdFrom(req);
 
   if (req.method === 'GET' && url.pathname === '/api/status') {
+    if (sarvamOutUntil && Date.now() > sarvamOutUntil) probeSarvam();
     return sendJson(res, 200, {
       mode: API_KEY ? 'claude' : 'demo',
       model: API_KEY ? MODEL : null,
-      stt: SARVAM_KEY ? 'sarvam' : 'browser',
-      tts: SARVAM_KEY ? 'sarvam' : 'browser',
+      stt: sarvamReady() ? 'sarvam' : 'browser',
+      tts: sarvamReady() ? 'sarvam' : 'browser',
+      voiceNote: SARVAM_KEY && !sarvamReady() ? 'Sarvam has no credits; using the phone voice' : '',
       storage: store.kind,
       storageNote: store.note,
       sttModel: SARVAM_KEY ? SARVAM_MODEL : null,
@@ -1241,7 +1258,7 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/transcribe') {
-    if (!SARVAM_KEY) return sendJson(res, 404, { error: 'Sarvam is not configured. Use browser speech.' });
+    if (!sarvamReady()) return sendJson(res, 404, { error: 'Sarvam is not available. Use browser speech.' });
     const audio = await readRawBody(req, MAX_AUDIO_BYTES);
     if (!audio.length) return sendJson(res, 400, { error: 'No audio received' });
     const requested = url.searchParams.get('lang') || 'Hindi';
@@ -1310,7 +1327,7 @@ async function handleApi(req, res, url) {
 
   // The app's voice: turns a reply into speech with Sarvam, so it sounds natural in Indian languages.
   if (req.method === 'POST' && url.pathname === '/api/speak') {
-    if (!SARVAM_KEY) return sendJson(res, 404, { error: 'Voice service is not configured.' });
+    if (!sarvamReady()) return sendJson(res, 404, { error: 'Voice service is not available.' });
     const body = await readJsonBody(req);
     const text = String(body.text || '').trim().slice(0, 700);
     if (!text) return sendJson(res, 400, { error: 'Nothing to say' });
